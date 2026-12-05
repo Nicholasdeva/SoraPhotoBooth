@@ -8,7 +8,9 @@ use App\Models\StripTemplate;
 use App\Models\User;
 use App\Services\TemplateVersionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -175,6 +177,19 @@ class FoundationAuthTest extends TestCase
             ->assertRedirect(route('login'));
 
         $this->assertGuest();
+    }
+
+    public function test_local_https_reverse_proxy_forwarded_scheme_is_trusted(): void
+    {
+        Route::get('/test-proxy-scheme', fn (Request $request) => [
+            'secure' => $request->isSecure(),
+        ]);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
+            ->withHeaders(['X-Forwarded-Proto' => 'https'])
+            ->getJson('/test-proxy-scheme')
+            ->assertOk()
+            ->assertJsonPath('secure', true);
     }
 
     public function test_first_admin_can_be_created_with_interactive_credentials(): void

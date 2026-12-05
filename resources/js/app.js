@@ -1,6 +1,7 @@
 import './bootstrap';
 import './photobooth';
 import './strip-designer';
+import './template-frame-detection';
 
 const sidebar = document.querySelector('[data-sidebar]');
 const sidebarToggle = document.querySelector('[data-sidebar-toggle]');

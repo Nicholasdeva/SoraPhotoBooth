@@ -40,10 +40,15 @@ Route::middleware(['auth', 'role:admin,staff'])
         Route::post('/sessions', [PhotoboothController::class, 'start'])->name('sessions.store');
         Route::get('/sessions/{photoboothSession}', [PhotoboothController::class, 'show'])->name('sessions.show');
         Route::post('/sessions/{photoboothSession}/photos', [PhotoboothController::class, 'storePhoto'])->name('sessions.photos.store');
+        Route::post('/sessions/{photoboothSession}/photos/import', [PhotoboothController::class, 'importPhoto'])->name('sessions.photos.import');
+        Route::post('/sessions/{photoboothSession}/photos/{photo}/edit', [PhotoboothController::class, 'editPhoto'])->name('sessions.photos.edit');
+        Route::delete('/sessions/{photoboothSession}/photos/{photo}/edit', [PhotoboothController::class, 'revertPhotoEdit'])->name('sessions.photos.revert');
         Route::post('/sessions/{photoboothSession}/complete', [PhotoboothController::class, 'complete'])->name('sessions.complete');
         Route::get('/sessions/{photoboothSession}/preview', [PhotoboothController::class, 'preview'])->name('sessions.preview');
         Route::get('/sessions/{photoboothSession}/download', [PhotoboothController::class, 'download'])->name('sessions.download');
         Route::get('/photos/{photo}', [PhotoboothController::class, 'photo'])->name('photos.show');
+        Route::get('/photos/{photo}/raw', [PhotoboothController::class, 'rawPhoto'])->name('photos.raw');
+        Route::get('/photos/{photo}/rendered', [PhotoboothController::class, 'renderedPhoto'])->name('photos.rendered');
     });
 
 Route::middleware(['auth', 'role:admin'])
@@ -51,6 +56,8 @@ Route::middleware(['auth', 'role:admin'])
     ->name('admin.')
     ->group(function () {
         Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+        Route::post('templates/detect-frames', [StripTemplateController::class, 'detectFrames'])->name('templates.detect-frames');
+        Route::post('templates/{template}/detect-frames', [StripTemplateController::class, 'detectFrames'])->name('templates.frames.detect');
         Route::get('templates/designer/create', [StripDesignerController::class, 'create'])->name('templates.designer.create');
         Route::post('templates/designer', [StripDesignerController::class, 'store'])->name('templates.designer.store');
         Route::get('templates/{template}/designer', [StripDesignerController::class, 'edit'])->name('templates.designer.edit');
@@ -84,6 +91,8 @@ Route::middleware(['auth', 'role:staff'])
     ->name('staff.')
     ->group(function () {
         Route::get('/dashboard', [StaffDashboardController::class, 'index'])->name('dashboard');
+        Route::post('templates/detect-frames', [StripTemplateController::class, 'detectFrames'])->name('templates.detect-frames');
+        Route::post('templates/{template}/detect-frames', [StripTemplateController::class, 'detectFrames'])->name('templates.frames.detect');
         Route::get('templates/designer/create', [StripDesignerController::class, 'create'])->name('templates.designer.create');
         Route::post('templates/designer', [StripDesignerController::class, 'store'])->name('templates.designer.store');
         Route::get('templates/{template}/designer', [StripDesignerController::class, 'edit'])->name('templates.designer.edit');

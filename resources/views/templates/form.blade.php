@@ -5,6 +5,14 @@
     $overlay = $editing
         ? $template->assets->where('asset_type', 'overlay')->sortByDesc('id')->first()
         : null;
+    $storedPhotoSlots = $template?->canvas_json['photo_slots'] ?? [];
+    $initialSlots = old('photo_slots', $storedPhotoSlots);
+    if (is_string($initialSlots)) {
+        $initialSlots = json_decode($initialSlots, true) ?: [];
+    }
+    $initialSlots = is_array($initialSlots) ? array_values($initialSlots) : [];
+    $previewWidth = $overlay?->width ?: 400;
+    $previewHeight = $overlay?->height ?: 1200;
 @endphp
 
 @section('title', $editing ? 'Edit Template' : 'Tambah Template')
@@ -26,9 +34,14 @@
         method="POST"
         action="{{ $editing ? route($routePrefix.'.templates.update', $template) : route($routePrefix.'.templates.store') }}"
         enctype="multipart/form-data"
+        data-template-frame-editor
+        data-detection-url="{{ $editing ? route($routePrefix.'.templates.frames.detect', $template) : route($routePrefix.'.templates.detect-frames') }}"
+        data-categories-empty="{{ $categories->isEmpty() ? 'true' : 'false' }}"
         class="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,.8fr)]"
     >
         @csrf
+        <input type="hidden" name="photo_slots" value="{{ json_encode($initialSlots) }}" data-frame-slots-input>
+        <input type="hidden" name="photo_slots_confirmed" value="{{ old('photo_slots_confirmed', '0') }}" data-frame-confirmed>
         @if ($editing)
             @method('PUT')
         @endif
@@ -108,12 +121,61 @@
                 </label>
                 @error('png') <span class="mt-1 block text-xs text-rose-600">{{ $message }}</span> @enderror
 
+                @error('photo_slots') <span class="mt-2 block text-xs text-rose-600">{{ $message }}</span> @enderror
+                @error('photo_slots_confirmed') <span class="mt-2 block text-xs text-rose-600">{{ $message }}</span> @enderror
+
                 @if ($editing && $template->versions->isNotEmpty())
                     <p class="mt-4 rounded-xl bg-slate-50 px-3 py-2.5 text-[11px] leading-5 text-slate-500">
                         Versi tersimpan: <span class="font-semibold text-slate-700">{{ $template->versions->count() }}</span>.
                         Pembaruan desain akan membuat versi baru.
                     </p>
                 @endif
+            </section>
+
+            <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6">
+                <div>
+                    <h3 class="text-sm font-semibold text-slate-900">Deteksi dan koreksi frame foto</h3>
+                    <p class="mt-1 text-xs leading-5 text-slate-500">Area transparan tertutup akan disarankan sebagai slot. Periksa dan konfirmasi hasil; deteksi yang tidak jelas harus dikoreksi manual.</p>
+                </div>
+
+                <div
+                    data-frame-preview
+                    class="template-preview-canvas relative mt-4 w-full overflow-hidden rounded-xl border border-slate-200"
+                    style="aspect-ratio: {{ $previewWidth }} / {{ $previewHeight }}"
+                >
+                    <img
+                        data-frame-preview-image
+                        @if ($overlay) src="{{ route($routePrefix.'.templates.preview', $template) }}" @endif
+                        alt="Pratinjau template dan posisi frame"
+                        class="absolute inset-0 h-full w-full object-fill"
+                        @if (! $overlay) hidden @endif
+                    >
+                    <svg
+                        data-frame-overlay
+                        viewBox="0 0 {{ $previewWidth }} {{ $previewHeight }}"
+                        preserveAspectRatio="none"
+                        class="absolute inset-0 h-full w-full touch-none"
+                        @if (! $overlay) hidden @endif
+                        aria-label="Overlay posisi frame foto"
+                    ></svg>
+                    @if (! $overlay)
+                        <p data-frame-empty class="absolute inset-0 flex items-center justify-center px-6 text-center text-xs text-slate-500">Pilih file PNG untuk menampilkan pratinjau frame.</p>
+                    @else
+                        <p data-frame-empty class="absolute inset-0 hidden items-center justify-center bg-white/80 px-6 text-center text-xs text-slate-500">Pilih file PNG untuk menampilkan pratinjau frame baru.</p>
+                    @endif
+                </div>
+
+                <p data-frame-status class="mt-3 rounded-xl bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-600" role="status" aria-live="polite">
+                    {{ count($initialSlots) }} frame tersimpan. Pilih kotak untuk menggeser atau mengubah ukurannya.
+                </p>
+                <div data-frame-list class="mt-3 space-y-2"></div>
+
+                <div class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <button type="button" data-frame-add disabled class="min-h-10 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">Tambah frame</button>
+                    <button type="button" data-frame-redetect disabled class="min-h-10 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">Deteksi ulang</button>
+                    <button type="button" data-frame-confirm disabled class="col-span-2 min-h-10 rounded-lg bg-[#17243f] px-3 text-xs font-semibold text-white hover:bg-[#24375d] disabled:cursor-not-allowed disabled:opacity-40 sm:col-span-2">Konfirmasi konfigurasi frame</button>
+                </div>
+                <p class="mt-2 text-[11px] leading-5 text-slate-500">Tarik kotak untuk menggeser, tarik pegangan amber untuk mengubah ukuran. Gunakan tombol panah pada daftar untuk mengurutkan frame capture.</p>
             </section>
 
             <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

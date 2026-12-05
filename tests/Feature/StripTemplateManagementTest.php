@@ -48,6 +48,14 @@ class StripTemplateManagementTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($asset->path));
         $this->assertSame($asset->id, $version->overlay_asset_id);
         $this->assertSame($asset->path, $version->design_json['overlay']['path']);
+        $this->assertSame(
+            $this->defaultPhotoSlots(),
+            $template->canvas_json['photo_slots'],
+        );
+        $this->assertSame(
+            $this->defaultPhotoSlots(),
+            $version->design_json['canvas']['photo_slots'],
+        );
 
         $this->actingAs($admin)
             ->get(route('admin.templates.preview', $template))
@@ -113,6 +121,157 @@ class StripTemplateManagementTest extends TestCase
         $this->assertNotSame($oldAsset->id, $newAsset->id);
         $this->assertTrue(Storage::disk('local')->exists($oldAsset->path));
         $this->assertTrue(Storage::disk('local')->exists($newAsset->path));
+    }
+
+    public function test_png_frame_configuration_is_validated_and_changes_are_versioned(): void
+    {
+        $admin = $this->createUser('Admin', 'admin@example.test', User::ROLE_ADMIN);
+        $category = $this->createCategory('Frames', 'frames');
+
+        $this->actingAs($admin)
+            ->post(route('admin.templates.store'), $this->templateInput($category, [
+                'png' => $this->png('unconfirmed.png'),
+                'photo_slots_confirmed' => '0',
+            ]))
+            ->assertSessionHasErrors('photo_slots_confirmed');
+
+        $this->actingAs($admin)
+            ->post(route('admin.templates.store'), $this->templateInput($category, [
+                'png' => $this->png('outside.png'),
+                'photo_slots' => json_encode([[
+                    'x' => 0.8,
+                    'y' => 0.1,
+                    'width' => 0.3,
+                    'height' => 0.2,
+                ]]),
+            ]))
+            ->assertSessionHasErrors('photo_slots.0.width');
+
+        $this->actingAs($admin)
+            ->post(route('admin.templates.store'), $this->templateInput($category, [
+                'png' => $this->png('valid.png'),
+            ]))
+            ->assertRedirect(route('admin.templates.index'));
+
+        $template = StripTemplate::query()->firstOrFail();
+        $previousVersion = $template->versions()->firstOrFail();
+        $updatedSlots = [
+            ['x' => 0.12, 'y' => 0.08, 'width' => 0.76, 'height' => 0.22],
+            ['x' => 0.12, 'y' => 0.36, 'width' => 0.76, 'height' => 0.22],
+        ];
+
+        $this->actingAs($admin)
+            ->put(route('admin.templates.update', $template), $this->templateInput($category, [
+                'name' => $template->name,
+                'png' => null,
+                'photo_slots' => json_encode($updatedSlots),
+                'photo_slots_confirmed' => '1',
+            ]))
+            ->assertRedirect(route('admin.templates.index'));
+
+        $template->refresh();
+        $this->assertSame($updatedSlots, $template->canvas_json['photo_slots']);
+        $this->assertCount(2, $template->versions);
+        $this->assertNotSame(
+            $previousVersion->design_json['canvas']['photo_slots'],
+            $template->versions()->firstOrFail()->design_json['canvas']['photo_slots'],
+        );
+
+        $this->post(route('admin.templates.versions.restore', [$template, $previousVersion]))
+            ->assertRedirect(route('admin.templates.show', $template));
+        $this->assertSame($this->defaultPhotoSlots(), $template->fresh()->canvas_json['photo_slots']);
+        $this->assertSame(3, $template->versions()->count());
+    }
+
+    public function test_frame_detection_endpoint_is_authorized_and_returns_candidates_without_saving(): void
+    {
+        $staff = $this->createUser('Staff', 'staff@example.test', User::ROLE_STAFF);
+        $png = $this->transparentFramePng('transparent-frames.png');
+
+        $this->postJson(route('admin.templates.detect-frames'), ['png' => $png])
+            ->assertUnauthorized();
+
+        $response = $this->actingAs($staff)
+            ->postJson(route('staff.templates.detect-frames'), [
+                'png' => $this->transparentFramePng('transparent-frames.png'),
+            ])
+            ->assertOk()
+            ->assertJsonPath('detected', true)
+            ->assertJsonCount(2, 'slots');
+
+        $this->assertSame(0, StripTemplate::query()->count());
+        $this->assertSame(0, StripAsset::query()->count());
+        $this->assertGreaterThan(0, $response->json('confidence'));
+
+        $category = $this->createCategory('Existing', 'existing');
+        $template = app(StripTemplateManager::class)->create([
+            'name' => 'Existing PNG',
+            'description' => null,
+            'category_id' => $category->id,
+            'is_active' => true,
+            'is_default' => false,
+        ], $this->transparentFramePng('stored-frames.png'), $staff);
+
+        $this->actingAs($staff)
+            ->postJson(route('staff.templates.frames.detect', $template))
+            ->assertOk()
+            ->assertJsonPath('detected', true)
+            ->assertJsonCount(2, 'slots');
+    }
+
+    public function test_photobooth_uses_the_png_slot_layout_from_the_selected_template_version(): void
+    {
+        $admin = $this->createUser('Admin', 'admin@example.test', User::ROLE_ADMIN);
+        $category = $this->createCategory('Photobooth', 'photobooth');
+        $slots = [
+            ['x' => 0.1, 'y' => 0.08, 'width' => 0.8, 'height' => 0.18],
+            ['x' => 0.1, 'y' => 0.3, 'width' => 0.8, 'height' => 0.18],
+            ['x' => 0.1, 'y' => 0.52, 'width' => 0.8, 'height' => 0.18],
+        ];
+        $template = app(StripTemplateManager::class)->create([
+            'name' => 'Slot Layout',
+            'description' => null,
+            'category_id' => $category->id,
+            'is_active' => true,
+            'is_default' => false,
+            'photo_slots_confirmed' => true,
+            'photo_slots' => $slots,
+        ], $this->png('slot-layout.png'), $admin);
+        $version = $template->versions()->firstOrFail();
+
+        $this->actingAs($admin)
+            ->get(route('photobooth.index'))
+            ->assertOk()
+            ->assertSee('"photo_slots"', false);
+
+        $sessionId = $this->postJson(route('photobooth.sessions.store'), [
+            'template_version_id' => $version->id,
+            'photo_count' => 3,
+            'countdown_seconds' => 3,
+        ])->assertCreated()->json('id');
+
+        $changedSlots = [
+            ['x' => 0.2, 'y' => 0.08, 'width' => 0.6, 'height' => 0.18],
+            ['x' => 0.2, 'y' => 0.3, 'width' => 0.6, 'height' => 0.18],
+            ['x' => 0.2, 'y' => 0.52, 'width' => 0.6, 'height' => 0.18],
+        ];
+        app(StripTemplateManager::class)->update($template, [
+            'name' => $template->name,
+            'description' => null,
+            'category_id' => $category->id,
+            'is_active' => true,
+            'is_default' => false,
+            'photo_slots_confirmed' => true,
+            'photo_slots' => $changedSlots,
+        ], null, $admin);
+
+        $this->assertSame($slots, $version->fresh()->design_json['canvas']['photo_slots']);
+        $this->assertSame(
+            $slots,
+            PhotoboothSession::query()->findOrFail($sessionId)
+                ->templateVersion->design_json['canvas']['photo_slots'],
+        );
+        $this->assertSame($changedSlots, $template->fresh()->canvas_json['photo_slots']);
     }
 
     public function test_png_template_can_restore_a_historical_version_without_replacing_its_asset(): void
@@ -453,7 +612,39 @@ class StripTemplateManagementTest extends TestCase
             'category_id' => $category->id,
             'is_active' => '1',
             'is_default' => '0',
+            'photo_slots' => json_encode($this->defaultPhotoSlots()),
+            'photo_slots_confirmed' => '1',
         ], $overrides);
+    }
+
+    private function defaultPhotoSlots(): array
+    {
+        return [
+            ['x' => 0.1, 'y' => 0.1, 'width' => 0.8, 'height' => 0.2],
+            ['x' => 0.1, 'y' => 0.4, 'width' => 0.8, 'height' => 0.2],
+        ];
+    }
+
+    private function transparentFramePng(string $name): UploadedFile
+    {
+        $image = imagecreatetruecolor(400, 1200);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        $transparent = imagecolorallocatealpha($image, 0, 0, 0, 127);
+        $opaque = imagecolorallocatealpha($image, 255, 255, 255, 0);
+        imagefilledrectangle($image, 0, 0, 399, 1199, $transparent);
+
+        foreach ([80, 600] as $top) {
+            imagefilledrectangle($image, 35, $top, 364, $top + 420, $opaque);
+            imagefilledrectangle($image, 50, $top + 15, 349, $top + 405, $transparent);
+        }
+
+        ob_start();
+        imagepng($image);
+        $contents = ob_get_clean();
+        imagedestroy($image);
+
+        return UploadedFile::fake()->createWithContent($name, $contents);
     }
 
     private function png(string $name, int $width = 400, int $height = 1200): UploadedFile

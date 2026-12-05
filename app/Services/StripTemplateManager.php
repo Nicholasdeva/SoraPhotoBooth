@@ -32,6 +32,9 @@ class StripTemplateManager
                     'category_id' => $data['category_id'],
                     'name' => $data['name'],
                     'description' => $data['description'] ?? null,
+                    'canvas_json' => ($data['photo_slots_confirmed'] ?? false)
+                        ? ['photo_slots' => $this->normalizePhotoSlots($data['photo_slots'] ?? [])]
+                        : null,
                     'source_type' => 'png',
                     'is_active' => $data['is_active'],
                     'is_default' => false,
@@ -62,10 +65,17 @@ class StripTemplateManager
                     ->lockForUpdate()
                     ->findOrFail($template->getKey());
 
+                $slotsConfirmed = (bool) ($data['photo_slots_confirmed'] ?? false);
+                $photoSlots = $slotsConfirmed
+                    ? $this->normalizePhotoSlots($data['photo_slots'] ?? [])
+                    : null;
+                $slotsChanged = $slotsConfirmed
+                    && $this->normalizePhotoSlots($template->canvas_json['photo_slots'] ?? []) !== $photoSlots;
                 $designChanged = $png !== null
                     || $template->name !== $data['name']
                     || $template->description !== ($data['description'] ?? null)
-                    || $template->category_id !== (int) $data['category_id'];
+                    || $template->category_id !== (int) $data['category_id']
+                    || $slotsChanged;
 
                 if ($designChanged && ! $template->versions()->exists()) {
                     $this->versions->create($template, $actor);
@@ -88,6 +98,17 @@ class StripTemplateManager
 
                 if ($png !== null) {
                     $this->storeUploadedOverlay($template, $png, $actor, $storedPaths);
+                }
+
+                if ($slotsConfirmed) {
+                    $canvas = $template->canvas_json ?? [];
+                    if ($photoSlots === []) {
+                        unset($canvas['photo_slots']);
+                    } else {
+                        $canvas['photo_slots'] = $photoSlots;
+                    }
+                    $template->canvas_json = $canvas === [] ? null : $canvas;
+                    $template->save();
                 }
 
                 if ($designChanged) {
@@ -347,7 +368,8 @@ class StripTemplateManager
             if ($version->source_type_snapshot === 'designer') {
                 $this->restoreDesignerSnapshot($template, $snapshot);
             } else {
-                $template->canvas_json = null;
+                $canvas = $snapshot['canvas'] ?? null;
+                $template->canvas_json = is_array($canvas) ? $canvas : null;
                 $template->elements()->delete();
             }
 
@@ -421,6 +443,20 @@ class StripTemplateManager
         }
 
         return $asset;
+    }
+
+    private function normalizePhotoSlots(mixed $slots): array
+    {
+        if (! is_array($slots)) {
+            return [];
+        }
+
+        return array_map(static fn (array $slot): array => [
+            'x' => round((float) ($slot['x'] ?? 0), 6),
+            'y' => round((float) ($slot['y'] ?? 0), 6),
+            'width' => round((float) ($slot['width'] ?? 0), 6),
+            'height' => round((float) ($slot['height'] ?? 0), 6),
+        ], $slots);
     }
 
     private function applyDefault(

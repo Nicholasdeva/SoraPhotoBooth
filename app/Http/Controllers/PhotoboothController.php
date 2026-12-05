@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\SavePhotoEditRequest;
 use App\Models\Photo;
 use App\Models\PhotoboothSession;
 use App\Models\StripTemplate;
@@ -99,6 +100,7 @@ class PhotoboothController extends Controller
             'status' => $session->status,
             'url' => route('photobooth.sessions.show', $session),
             'photos_url' => route('photobooth.sessions.photos.store', $session),
+            'import_url' => route('photobooth.sessions.photos.import', $session),
             'complete_url' => route('photobooth.sessions.complete', $session),
         ], 201);
     }
@@ -108,6 +110,8 @@ class PhotoboothController extends Controller
         PhotoboothSession $photoboothSession,
         PhotoboothSessionManager $manager,
     ): JsonResponse {
+        $manager->authorizeOperator($photoboothSession, $request->user());
+
         $data = $request->validate([
             'position' => ['required', 'integer', 'min:1', 'max:6'],
             'photo' => ['required', 'image', 'mimes:jpg,jpeg', 'mimetypes:image/jpeg', 'max:12288'],
@@ -125,6 +129,86 @@ class PhotoboothController extends Controller
             'position' => $photo->position,
             'status' => $photo->status,
             'captured_at' => $photo->captured_at?->toIso8601String(),
+            'edit_url' => route('photobooth.sessions.photos.edit', [$photoboothSession, $photo]),
+            'revert_url' => route('photobooth.sessions.photos.revert', [$photoboothSession, $photo]),
+            'original_url' => route('photobooth.photos.show', $photo),
+            'rendered_url' => $photo->rendered_path
+                ? route('photobooth.photos.rendered', $photo)
+                : null,
+        ]);
+    }
+
+    public function importPhoto(
+        Request $request,
+        PhotoboothSession $photoboothSession,
+        PhotoboothSessionManager $manager,
+    ): JsonResponse {
+        $manager->authorizeOperator($photoboothSession, $request->user());
+
+        $data = $request->validate([
+            'position' => ['required', 'integer', 'min:1', 'max:6'],
+            'photo' => ['required', 'image', 'mimes:jpg,jpeg', 'mimetypes:image/jpeg', 'max:12288'],
+            'raw_file' => ['nullable', 'file', 'extensions:arw', 'max:102400'],
+        ]);
+
+        $photo = $manager->importOriginalPhoto(
+            $photoboothSession,
+            (int) $data['position'],
+            $data['photo'],
+            $data['raw_file'] ?? null,
+            $request->user(),
+        );
+
+        return response()->json([
+            'id' => $photo->getKey(),
+            'position' => $photo->position,
+            'status' => $photo->status,
+            'captured_at' => $photo->captured_at?->toIso8601String(),
+            'edit_url' => route('photobooth.sessions.photos.edit', [$photoboothSession, $photo]),
+            'revert_url' => route('photobooth.sessions.photos.revert', [$photoboothSession, $photo]),
+            'original_url' => route('photobooth.photos.show', $photo),
+            'raw_url' => isset($photo->metadata_json['import']['raw_file'])
+                ? route('photobooth.photos.raw', $photo)
+                : null,
+            'rendered_url' => $photo->rendered_path
+                ? route('photobooth.photos.rendered', $photo)
+                : null,
+        ]);
+    }
+
+    public function editPhoto(
+        SavePhotoEditRequest $request,
+        PhotoboothSession $photoboothSession,
+        Photo $photo,
+        PhotoboothSessionManager $manager,
+    ): JsonResponse {
+        $photo = $manager->editPhoto(
+            $photoboothSession,
+            $photo,
+            $request->file('edited_image'),
+            $request->validated('editing'),
+            $request->user(),
+        );
+
+        return response()->json([
+            'id' => $photo->getKey(),
+            'rendered_url' => route('photobooth.photos.rendered', $photo),
+            'editing' => $photo->metadata_json['editing'],
+        ]);
+    }
+
+    public function revertPhotoEdit(
+        Request $request,
+        PhotoboothSession $photoboothSession,
+        Photo $photo,
+        PhotoboothSessionManager $manager,
+    ): JsonResponse {
+        $photo = $manager->revertPhotoEdit($photoboothSession, $photo, $request->user());
+
+        return response()->json([
+            'id' => $photo->getKey(),
+            'rendered_url' => null,
+            'editing' => null,
         ]);
     }
 
@@ -198,6 +282,55 @@ class PhotoboothController extends Controller
                 'Cache-Control' => 'private, no-store',
             ],
             'inline',
+        );
+    }
+
+    public function renderedPhoto(Request $request, Photo $photo, PhotoboothSessionManager $manager): StreamedResponse
+    {
+        $photo->load('session');
+        $manager->authorizeOperator($photo->session, $request->user());
+        abort_unless(
+            $photo->rendered_disk === 'local'
+                && $photo->rendered_path
+                && Storage::disk('local')->exists($photo->rendered_path),
+            404,
+        );
+
+        return Storage::disk('local')->response(
+            $photo->rendered_path,
+            basename($photo->rendered_path),
+            [
+                'Content-Type' => $photo->metadata_json['edited_image']['mime_type'] ?? 'image/png',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store',
+            ],
+            'inline',
+        );
+    }
+
+    public function rawPhoto(Request $request, Photo $photo, PhotoboothSessionManager $manager): StreamedResponse
+    {
+        $photo->load('session');
+        $manager->authorizeOperator($photo->session, $request->user());
+        $rawFile = $photo->metadata_json['import']['raw_file'] ?? null;
+
+        abort_unless(
+            is_array($rawFile)
+                && ($rawFile['disk'] ?? null) === 'local'
+                && is_string($rawFile['path'] ?? null)
+                && Storage::disk('local')->exists($rawFile['path']),
+            404,
+        );
+
+        return Storage::disk('local')->response(
+            $rawFile['path'],
+            'photo-'.$photo->getKey().'.arw',
+            [
+                'Content-Type' => 'application/octet-stream',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store',
+            ],
+            'attachment',
         );
     }
 

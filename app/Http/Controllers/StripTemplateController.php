@@ -7,11 +7,15 @@ use App\Http\Requests\UpdateStripTemplateStatusRequest;
 use App\Models\StripCategory;
 use App\Models\StripTemplate;
 use App\Models\StripTemplateVersion;
+use App\Services\AutomaticPhotoFrameDetector;
 use App\Services\StripTemplateManager;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -128,6 +132,56 @@ class StripTemplateController extends Controller
             'categories' => StripCategory::query()->where('is_active', true)->orderBy('name')->get(),
             'routePrefix' => $this->routePrefix($request),
         ]);
+    }
+
+    public function detectFrames(
+        Request $request,
+        AutomaticPhotoFrameDetector $detector,
+        ?StripTemplate $template = null,
+    ): JsonResponse {
+        if ($template) {
+            $this->authorize('update', $template);
+        }
+
+        if ($template && ! $request->hasFile('png')) {
+            $overlay = $template->assets()
+                ->where('asset_type', 'overlay')
+                ->latest('id')
+                ->first();
+
+            if (
+                ! $overlay
+                || $overlay->disk !== 'local'
+                || ! Storage::disk('local')->exists($overlay->path)
+            ) {
+                throw ValidationException::withMessages([
+                    'png' => 'File PNG lokal untuk template ini tidak tersedia.',
+                ]);
+            }
+
+            $png = new UploadedFile(
+                Storage::disk('local')->path($overlay->path),
+                basename($overlay->path),
+                $overlay->mime_type,
+                null,
+                true,
+            );
+        } else {
+            $data = $request->validate([
+                'png' => [
+                    'required',
+                    'file',
+                    'image',
+                    'mimes:png',
+                    'mimetypes:image/png',
+                    'max:10240',
+                    'dimensions:min_width=100,min_height=100,max_width=6000,max_height=6000',
+                ],
+            ]);
+            $png = $data['png'];
+        }
+
+        return response()->json($detector->detect($png));
     }
 
     public function store(SaveStripTemplateRequest $request, StripTemplateManager $manager): RedirectResponse

@@ -1,4 +1,4 @@
-export class CameraBridge {
+export class BrowserPreviewAdapter {
     constructor() {
         this.stream = null;
         this.video = null;
@@ -54,12 +54,10 @@ export class CameraBridge {
         });
     }
 
-    async triggerRemoteShutter() {
-        throw new Error('Remote shutter Sony belum diimplementasikan pada Camera Bridge.');
-    }
-
-    async transferCameraFile() {
-        throw new Error('Transfer file Sony belum diimplementasikan pada Camera Bridge.');
+    getStatus() {
+        return this.stream
+            ? { status: 'preview_ready', detail: 'Preview browser aktif.' }
+            : { status: 'disconnected', detail: 'Belum ada preview browser.' };
     }
 
     stopLivePreview() {
@@ -69,5 +67,92 @@ export class CameraBridge {
         if (this.video) {
             this.video.srcObject = null;
         }
+    }
+}
+
+export class SonyShutterAdapter {
+    getStatus() {
+        return {
+            status: 'unsupported',
+            detail: 'Perintah shutter otomatis Sony belum terhubung ke Sora.',
+        };
+    }
+
+    async triggerRemoteShutter() {
+        throw new Error('Remote shutter Sony belum diimplementasikan pada Camera Bridge.');
+    }
+}
+
+export class OriginalTransferAdapter {
+    getStatus() {
+        return {
+            status: 'ready',
+            detail: 'Impor JPEG manual tersedia; transfer otomatis belum tersedia.',
+        };
+    }
+
+    async transferCameraFile() {
+        throw new Error('Transfer file Sony belum diimplementasikan pada Camera Bridge.');
+    }
+}
+
+export class CameraStatusAdapter {
+    constructor(preview, shutter, transfer) {
+        this.preview = preview;
+        this.shutter = shutter;
+        this.transfer = transfer;
+    }
+
+    getStatus() {
+        return {
+            hdmiPreview: this.preview.getStatus(),
+            sonyConnection: {
+                status: 'unsupported',
+                detail: 'Sora belum memeriksa koneksi USB Sony melalui Camera Bridge.',
+            },
+            remoteShutter: this.shutter.getStatus(),
+            originalTransfer: this.transfer.getStatus(),
+        };
+    }
+}
+
+export class CameraBridge {
+    constructor() {
+        this.preview = new BrowserPreviewAdapter();
+        this.shutter = new SonyShutterAdapter();
+        this.transfer = new OriginalTransferAdapter();
+        this.status = new CameraStatusAdapter(this.preview, this.shutter, this.transfer);
+    }
+
+    get stream() {
+        return this.preview.stream;
+    }
+
+    startLivePreview(video, deviceId = '') {
+        return this.preview.startLivePreview(video, deviceId);
+    }
+
+    listPreviewDevices() {
+        return this.preview.listPreviewDevices();
+    }
+
+    capturePreviewFrame() {
+        return this.preview.capturePreviewFrame();
+    }
+
+    getStatus() {
+        return this.status.getStatus();
+    }
+
+    triggerRemoteShutter() {
+        return this.shutter.triggerRemoteShutter();
+    }
+
+    transferCameraFile() {
+        return this.transfer.transferCameraFile();
+    }
+
+    stopLivePreview() {
+        this.preview.stopLivePreview();
     }
 }
