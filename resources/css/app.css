@@ -1,0 +1,221 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source "../**/*.blade.php";
+@source "../**/*.js";
+@source "../**/*.vue";
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+@layer components {
+    .template-preview-canvas {
+        background-color: #e2e8f0;
+        background-image:
+            linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+            linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+            linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+            linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+        background-position:
+            0 0,
+            0 8px,
+            8px -8px,
+            -8px 0;
+        background-size: 16px 16px;
+    }
+
+    .template-choice[aria-pressed='true'] {
+        border-color: rgb(99 102 241);
+        background-color: rgb(238 242 255);
+        box-shadow: 0 0 0 2px rgb(224 231 255);
+    }
+
+    .landing-art-frame {
+        position: relative;
+        overflow: hidden;
+        border-radius: 0.45rem;
+        background-color: #d7d9de;
+    }
+
+    .landing-art-frame::before,
+    .landing-art-frame::after {
+        position: absolute;
+        content: '';
+        border-radius: 9999px;
+    }
+
+    .landing-art-frame-one {
+        background:
+            radial-gradient(circle at 72% 30%, rgb(250 236 205 / 78%) 0 4%, transparent 4.5%),
+            linear-gradient(140deg, #ddd5c5, #82909b 58%, #34445b);
+    }
+
+    .landing-art-frame-one::before {
+        top: 17%;
+        left: 12%;
+        width: 42%;
+        height: 2px;
+        background: rgb(255 255 255 / 62%);
+        transform: rotate(-24deg);
+    }
+
+    .landing-art-frame-one::after {
+        right: 13%;
+        bottom: 19%;
+        width: 23%;
+        height: 23%;
+        border: 1px solid rgb(255 255 255 / 65%);
+        border-radius: 0.3rem;
+    }
+
+    .landing-art-frame-two {
+        background:
+            radial-gradient(circle at 29% 42%, rgb(250 236 205 / 80%) 0 5%, transparent 5.5%),
+            radial-gradient(circle at 68% 64%, rgb(255 255 255 / 38%) 0 13%, transparent 13.5%),
+            linear-gradient(135deg, #e2d4c3, #869398 58%, #344459);
+    }
+
+    .landing-art-frame-two::before {
+        top: 25%;
+        left: 19%;
+        width: 62%;
+        height: 1px;
+        background: rgb(255 255 255 / 70%);
+        transform: rotate(18deg);
+    }
+
+    .landing-art-frame-three {
+        background:
+            radial-gradient(circle at 52% 37%, rgb(250 236 205 / 82%) 0 4%, transparent 4.5%),
+            linear-gradient(150deg, #d7d4c9, #879b95 53%, #3b5062);
+    }
+
+    .landing-art-frame-three::before {
+        left: 19%;
+        bottom: 20%;
+        width: 62%;
+        height: 1px;
+        background: rgb(255 255 255 / 72%);
+        transform: rotate(-14deg);
+    }
+
+    .landing-art-frame-three::after {
+        right: 16%;
+        top: 20%;
+        width: 19%;
+        height: 19%;
+        border: 1px solid rgb(255 255 255 / 70%);
+        border-radius: 50%;
+    }
+
+    .designer-tool {
+        display: flex;
+        min-height: 4.25rem;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 0.35rem;
+        border: 1px solid rgb(226 232 240);
+        border-radius: 0.7rem;
+        background: white;
+        padding: 0.65rem 0.75rem;
+        color: rgb(71 85 105);
+        font-size: 0.625rem;
+        font-weight: 600;
+        transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+    }
+
+    .designer-tool:hover,
+    .designer-tool:focus-visible {
+        border-color: rgb(165 180 252);
+        background: rgb(238 242 255);
+        color: rgb(49 46 129);
+        outline: none;
+    }
+
+    .designer-tool-icon {
+        display: flex;
+        width: 1.65rem;
+        height: 1.65rem;
+        align-items: center;
+        justify-content: center;
+        border-radius: 0.5rem;
+        background: rgb(241 245 249);
+        color: rgb(79 70 229);
+        font-size: 0.9rem;
+    }
+
+    .designer-input {
+        min-height: 2.4rem;
+        width: 100%;
+        border: 1px solid rgb(226 232 240);
+        border-radius: 0.55rem;
+        background-color: white;
+        padding: 0.45rem 0.6rem;
+        font-size: 0.7rem;
+        color: rgb(51 65 85);
+        outline: none;
+    }
+
+    .designer-input:focus {
+        border-color: rgb(129 140 248);
+        box-shadow: 0 0 0 3px rgb(224 231 255);
+    }
+
+    .designer-field-label {
+        display: block;
+        margin-bottom: 0.35rem;
+        font-size: 0.625rem;
+        font-weight: 500;
+        color: rgb(100 116 139);
+    }
+
+    .strip-designer-viewport {
+        background-color: #e9edf3;
+        background-image:
+            linear-gradient(45deg, #dce2eb 25%, transparent 25%),
+            linear-gradient(-45deg, #dce2eb 25%, transparent 25%),
+            linear-gradient(45deg, transparent 75%, #dce2eb 75%),
+            linear-gradient(-45deg, transparent 75%, #dce2eb 75%);
+        background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+        background-size: 16px 16px;
+        touch-action: pan-x pan-y;
+    }
+
+    .strip-designer-canvas-wrap {
+        line-height: 0;
+        background: white;
+        touch-action: none;
+    }
+
+    .strip-designer-canvas-wrap canvas {
+        display: block;
+        max-width: none;
+        touch-action: none;
+        user-select: none;
+    }
+
+    .strip-designer-layer {
+        display: flex;
+        min-height: 2.25rem;
+        align-items: center;
+        gap: 0.35rem;
+        border: 1px solid transparent;
+        border-radius: 0.55rem;
+        padding: 0.25rem 0.35rem;
+        color: rgb(71 85 105);
+    }
+
+    .strip-designer-layer:hover {
+        background: rgb(248 250 252);
+    }
+
+    .strip-designer-layer[aria-current='true'] {
+        border-color: rgb(199 210 254);
+        background: rgb(238 242 255);
+        color: rgb(49 46 129);
+    }
+}

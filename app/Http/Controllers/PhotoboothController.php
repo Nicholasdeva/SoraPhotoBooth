@@ -1,0 +1,259 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Photo;
+use App\Models\PhotoboothSession;
+use App\Models\StripTemplate;
+use App\Models\StripTemplateVersion;
+use App\Services\PhotoboothSessionManager;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class PhotoboothController extends Controller
+{
+    public function index(): View
+    {
+        $templates = StripTemplate::query()
+            ->where('is_active', true)
+            ->whereHas('category', fn ($query) => $query->where('is_active', true))
+            ->with(['category', 'versions'])
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(function (StripTemplate $template): ?array {
+                $version = $template->versions->sortByDesc('version_number')->first();
+                $overlay = $version?->design_json['overlay'] ?? null;
+
+                if (
+                    ! $version
+                    || ! is_array($overlay)
+                    || ($overlay['disk'] ?? null) !== 'local'
+                    || ! is_string($overlay['path'] ?? null)
+                    || ! Storage::disk('local')->exists($overlay['path'])
+                ) {
+                    return null;
+                }
+
+                return [
+                    'id' => $template->getKey(),
+                    'versionId' => $version->getKey(),
+                    'version' => $version->version_number,
+                    'name' => $version->name_snapshot,
+                    'category' => $version->category_name_snapshot,
+                    'overlayUrl' => route('photobooth.templates.overlay', $version),
+                    'overlayWidth' => $overlay['width'] ?? null,
+                    'overlayHeight' => $overlay['height'] ?? null,
+                    'design' => $version->design_json,
+                    'isDefault' => $template->is_default,
+                ];
+            })
+            ->filter()
+            ->values();
+
+        return view('photobooth.index', compact('templates'));
+    }
+
+    public function history(Request $request): View
+    {
+        $sessions = PhotoboothSession::query()
+            ->with('templateVersion:id,template_id,version_number,name_snapshot')
+            ->when(
+                ! $request->user()->isAdmin(),
+                fn ($query) => $query->where('operator_id', $request->user()->getKey()),
+            )
+            ->latest()
+            ->paginate(15);
+
+        return view('photobooth.history', compact('sessions'));
+    }
+
+    public function show(Request $request, PhotoboothSession $photoboothSession, PhotoboothSessionManager $manager): View
+    {
+        $manager->authorizeOperator($photoboothSession, $request->user());
+
+        return view('photobooth.show', [
+            'session' => $photoboothSession->load(['templateVersion', 'operator', 'photos']),
+        ]);
+    }
+
+    public function start(Request $request, PhotoboothSessionManager $manager): JsonResponse
+    {
+        $data = $request->validate([
+            'template_version_id' => ['required', 'integer', Rule::exists('strip_template_versions', 'id')],
+            'photo_count' => ['required', 'integer', 'between:3,6'],
+            'countdown_seconds' => ['required', 'integer', Rule::in([3, 5, 10])],
+        ]);
+
+        $session = $manager->start($data, $request->user());
+
+        return response()->json([
+            'id' => $session->getKey(),
+            'photo_count' => $session->photo_count,
+            'countdown_seconds' => $session->countdown_seconds,
+            'status' => $session->status,
+            'url' => route('photobooth.sessions.show', $session),
+            'photos_url' => route('photobooth.sessions.photos.store', $session),
+            'complete_url' => route('photobooth.sessions.complete', $session),
+        ], 201);
+    }
+
+    public function storePhoto(
+        Request $request,
+        PhotoboothSession $photoboothSession,
+        PhotoboothSessionManager $manager,
+    ): JsonResponse {
+        $data = $request->validate([
+            'position' => ['required', 'integer', 'min:1', 'max:6'],
+            'photo' => ['required', 'image', 'mimes:jpg,jpeg', 'mimetypes:image/jpeg', 'max:12288'],
+        ]);
+
+        $photo = $manager->storePhoto(
+            $photoboothSession,
+            (int) $data['position'],
+            $data['photo'],
+            $request->user(),
+        );
+
+        return response()->json([
+            'id' => $photo->getKey(),
+            'position' => $photo->position,
+            'status' => $photo->status,
+            'captured_at' => $photo->captured_at?->toIso8601String(),
+        ]);
+    }
+
+    public function complete(
+        Request $request,
+        PhotoboothSession $photoboothSession,
+        PhotoboothSessionManager $manager,
+    ): JsonResponse {
+        $data = $request->validate([
+            'composition' => ['required', 'image', 'mimes:png', 'mimetypes:image/png', 'max:20480'],
+            'metadata' => ['required', 'array:width,height,layout,source'],
+            'metadata.width' => ['required', 'integer', 'min:1', 'max:6000'],
+            'metadata.height' => ['required', 'integer', 'min:1', 'max:6000'],
+            'metadata.layout' => ['required', 'string', 'max:50'],
+            'metadata.source' => ['required', Rule::in(['html-canvas'])],
+        ]);
+
+        $session = $manager->complete(
+            $photoboothSession,
+            $data['composition'],
+            $data['metadata'],
+            $request->user(),
+        );
+
+        return response()->json([
+            'id' => $session->getKey(),
+            'status' => $session->status,
+            'preview_url' => route('photobooth.sessions.preview', $session),
+            'download_url' => route('photobooth.sessions.download', $session),
+        ]);
+    }
+
+    public function overlay(StripTemplateVersion $version): StreamedResponse
+    {
+        $version->load('template');
+        $overlay = $version->design_json['overlay'] ?? null;
+
+        abort_unless(
+            $version->template
+                && is_array($overlay)
+                && ($overlay['disk'] ?? null) === 'local'
+                && is_string($overlay['path'] ?? null)
+                && Storage::disk('local')->exists($overlay['path']),
+            404,
+        );
+
+        return Storage::disk('local')->response(
+            $overlay['path'],
+            basename($overlay['path']),
+            [
+                'Content-Type' => 'image/png',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store',
+            ],
+            'inline',
+        );
+    }
+
+    public function photo(Request $request, Photo $photo, PhotoboothSessionManager $manager): StreamedResponse
+    {
+        $photo->load('session');
+        $manager->authorizeOperator($photo->session, $request->user());
+        abort_unless($photo->original_disk === 'local' && Storage::disk('local')->exists($photo->original_path), 404);
+
+        return Storage::disk('local')->response(
+            $photo->original_path,
+            basename($photo->original_path),
+            [
+                'Content-Type' => $photo->metadata_json['mime_type'] ?? 'image/jpeg',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store',
+            ],
+            'inline',
+        );
+    }
+
+    public function preview(
+        Request $request,
+        PhotoboothSession $photoboothSession,
+        PhotoboothSessionManager $manager,
+    ): StreamedResponse {
+        $manager->authorizeOperator($photoboothSession, $request->user());
+        abort_unless(
+            $photoboothSession->status === 'completed'
+                && $photoboothSession->composition_disk === 'local'
+                && $photoboothSession->composition_path
+                && Storage::disk('local')->exists($photoboothSession->composition_path),
+            404,
+        );
+
+        return Storage::disk('local')->response(
+            $photoboothSession->composition_path,
+            basename($photoboothSession->composition_path),
+            [
+                'Content-Type' => 'image/png',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store',
+            ],
+            'inline',
+        );
+    }
+
+    public function download(
+        Request $request,
+        PhotoboothSession $photoboothSession,
+        PhotoboothSessionManager $manager,
+    ): StreamedResponse {
+        $manager->authorizeOperator($photoboothSession, $request->user());
+        abort_unless(
+            $photoboothSession->status === 'completed'
+                && $photoboothSession->composition_disk === 'local'
+                && $photoboothSession->composition_path
+                && Storage::disk('local')->exists($photoboothSession->composition_path),
+            404,
+        );
+
+        $name = Str::slug(
+            $photoboothSession->templateVersion?->name_snapshot ?? 'photostrip',
+        );
+
+        return Storage::disk('local')->response(
+            $photoboothSession->composition_path,
+            $name.'-'.$photoboothSession->getKey().'.png',
+            [
+                'Content-Type' => 'image/png',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store',
+            ],
+            'attachment',
+        );
+    }
+}
