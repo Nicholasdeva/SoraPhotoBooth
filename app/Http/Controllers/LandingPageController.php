@@ -4,27 +4,29 @@ namespace App\Http\Controllers;
 
 use App\Models\StripTemplate;
 use App\Models\StripTemplateVersion;
+use App\Services\MediaStorage;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LandingPageController extends Controller
 {
-    public function index(): View
+    public function index(MediaStorage $mediaStorage): View
     {
         return view('welcome', [
-            'hasTemplatePreview' => $this->activeTemplateVersion() !== null,
+            'hasTemplatePreview' => $this->activeTemplateVersion($mediaStorage) !== null,
         ]);
     }
 
-    public function preview(): StreamedResponse
+    public function preview(MediaStorage $mediaStorage): StreamedResponse
     {
-        $version = $this->activeTemplateVersion();
+        $version = $this->activeTemplateVersion($mediaStorage);
         abort_unless($version, 404);
 
         $overlay = $version->design_json['overlay'];
+        $disk = $mediaStorage->diskName($overlay['disk']);
 
-        return Storage::disk('local')->response(
+        return Storage::disk($disk)->response(
             $overlay['path'],
             basename($overlay['path']),
             [
@@ -36,7 +38,7 @@ class LandingPageController extends Controller
         );
     }
 
-    private function activeTemplateVersion(): ?StripTemplateVersion
+    private function activeTemplateVersion(MediaStorage $mediaStorage): ?StripTemplateVersion
     {
         $templates = StripTemplate::query()
             ->where('is_active', true)
@@ -53,9 +55,9 @@ class LandingPageController extends Controller
             if (
                 $version
                 && is_array($overlay)
-                && ($overlay['disk'] ?? null) === 'local'
+                && is_string($overlay['disk'] ?? null)
                 && is_string($overlay['path'] ?? null)
-                && Storage::disk('local')->exists($overlay['path'])
+                && $mediaStorage->exists($overlay['disk'], $overlay['path'])
             ) {
                 return $version;
             }

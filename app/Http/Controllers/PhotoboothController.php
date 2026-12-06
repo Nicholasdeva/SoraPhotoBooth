@@ -7,6 +7,7 @@ use App\Models\Photo;
 use App\Models\PhotoboothSession;
 use App\Models\StripTemplate;
 use App\Models\StripTemplateVersion;
+use App\Services\MediaStorage;
 use App\Services\PhotoboothSessionManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,7 +19,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PhotoboothController extends Controller
 {
-    public function index(): View
+    public function index(MediaStorage $mediaStorage): View
     {
         $templates = StripTemplate::query()
             ->where('is_active', true)
@@ -27,16 +28,16 @@ class PhotoboothController extends Controller
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
-            ->map(function (StripTemplate $template): ?array {
+            ->map(function (StripTemplate $template) use ($mediaStorage): ?array {
                 $version = $template->versions->sortByDesc('version_number')->first();
                 $overlay = $version?->design_json['overlay'] ?? null;
 
                 if (
                     ! $version
                     || ! is_array($overlay)
-                    || ($overlay['disk'] ?? null) !== 'local'
+                    || ! is_string($overlay['disk'] ?? null)
                     || ! is_string($overlay['path'] ?? null)
-                    || ! Storage::disk('local')->exists($overlay['path'])
+                    || ! $mediaStorage->exists($overlay['disk'], $overlay['path'])
                 ) {
                     return null;
                 }
@@ -241,7 +242,7 @@ class PhotoboothController extends Controller
         ]);
     }
 
-    public function overlay(StripTemplateVersion $version): StreamedResponse
+    public function overlay(StripTemplateVersion $version, MediaStorage $mediaStorage): StreamedResponse
     {
         $version->load('template');
         $overlay = $version->design_json['overlay'] ?? null;
@@ -249,13 +250,13 @@ class PhotoboothController extends Controller
         abort_unless(
             $version->template
                 && is_array($overlay)
-                && ($overlay['disk'] ?? null) === 'local'
+                && is_string($overlay['disk'] ?? null)
                 && is_string($overlay['path'] ?? null)
-                && Storage::disk('local')->exists($overlay['path']),
+                && $mediaStorage->exists($overlay['disk'], $overlay['path']),
             404,
         );
 
-        return Storage::disk('local')->response(
+        return Storage::disk($mediaStorage->diskName($overlay['disk']))->response(
             $overlay['path'],
             basename($overlay['path']),
             [
@@ -267,13 +268,18 @@ class PhotoboothController extends Controller
         );
     }
 
-    public function photo(Request $request, Photo $photo, PhotoboothSessionManager $manager): StreamedResponse
-    {
+    public function photo(
+        Request $request,
+        Photo $photo,
+        PhotoboothSessionManager $manager,
+        MediaStorage $mediaStorage,
+    ): StreamedResponse {
         $photo->load('session');
         $manager->authorizeOperator($photo->session, $request->user());
-        abort_unless($photo->original_disk === 'local' && Storage::disk('local')->exists($photo->original_path), 404);
+        $disk = $mediaStorage->diskName($photo->original_disk);
+        abort_unless($mediaStorage->exists($disk, $photo->original_path), 404);
 
-        return Storage::disk('local')->response(
+        return Storage::disk($disk)->response(
             $photo->original_path,
             basename($photo->original_path),
             [
@@ -285,18 +291,23 @@ class PhotoboothController extends Controller
         );
     }
 
-    public function renderedPhoto(Request $request, Photo $photo, PhotoboothSessionManager $manager): StreamedResponse
-    {
+    public function renderedPhoto(
+        Request $request,
+        Photo $photo,
+        PhotoboothSessionManager $manager,
+        MediaStorage $mediaStorage,
+    ): StreamedResponse {
         $photo->load('session');
         $manager->authorizeOperator($photo->session, $request->user());
         abort_unless(
-            $photo->rendered_disk === 'local'
-                && $photo->rendered_path
-                && Storage::disk('local')->exists($photo->rendered_path),
+            $mediaStorage->exists(
+                $mediaStorage->diskName($photo->rendered_disk),
+                $photo->rendered_path,
+            ),
             404,
         );
 
-        return Storage::disk('local')->response(
+        return Storage::disk($mediaStorage->diskName($photo->rendered_disk))->response(
             $photo->rendered_path,
             basename($photo->rendered_path),
             [
@@ -308,21 +319,25 @@ class PhotoboothController extends Controller
         );
     }
 
-    public function rawPhoto(Request $request, Photo $photo, PhotoboothSessionManager $manager): StreamedResponse
-    {
+    public function rawPhoto(
+        Request $request,
+        Photo $photo,
+        PhotoboothSessionManager $manager,
+        MediaStorage $mediaStorage,
+    ): StreamedResponse {
         $photo->load('session');
         $manager->authorizeOperator($photo->session, $request->user());
         $rawFile = $photo->metadata_json['import']['raw_file'] ?? null;
 
         abort_unless(
             is_array($rawFile)
-                && ($rawFile['disk'] ?? null) === 'local'
                 && is_string($rawFile['path'] ?? null)
-                && Storage::disk('local')->exists($rawFile['path']),
+                && (! isset($rawFile['disk']) || is_string($rawFile['disk']))
+                && $mediaStorage->exists($rawFile['disk'] ?? null, $rawFile['path']),
             404,
         );
 
-        return Storage::disk('local')->response(
+        return Storage::disk($mediaStorage->diskName($rawFile['disk'] ?? null))->response(
             $rawFile['path'],
             'photo-'.$photo->getKey().'.arw',
             [
@@ -338,17 +353,19 @@ class PhotoboothController extends Controller
         Request $request,
         PhotoboothSession $photoboothSession,
         PhotoboothSessionManager $manager,
+        MediaStorage $mediaStorage,
     ): StreamedResponse {
         $manager->authorizeOperator($photoboothSession, $request->user());
         abort_unless(
             $photoboothSession->status === 'completed'
-                && $photoboothSession->composition_disk === 'local'
-                && $photoboothSession->composition_path
-                && Storage::disk('local')->exists($photoboothSession->composition_path),
+                && $mediaStorage->exists(
+                    $mediaStorage->diskName($photoboothSession->composition_disk),
+                    $photoboothSession->composition_path,
+                ),
             404,
         );
 
-        return Storage::disk('local')->response(
+        return Storage::disk($mediaStorage->diskName($photoboothSession->composition_disk))->response(
             $photoboothSession->composition_path,
             basename($photoboothSession->composition_path),
             [
@@ -364,13 +381,15 @@ class PhotoboothController extends Controller
         Request $request,
         PhotoboothSession $photoboothSession,
         PhotoboothSessionManager $manager,
+        MediaStorage $mediaStorage,
     ): StreamedResponse {
         $manager->authorizeOperator($photoboothSession, $request->user());
         abort_unless(
             $photoboothSession->status === 'completed'
-                && $photoboothSession->composition_disk === 'local'
-                && $photoboothSession->composition_path
-                && Storage::disk('local')->exists($photoboothSession->composition_path),
+                && $mediaStorage->exists(
+                    $mediaStorage->diskName($photoboothSession->composition_disk),
+                    $photoboothSession->composition_path,
+                ),
             404,
         );
 
@@ -378,7 +397,7 @@ class PhotoboothController extends Controller
             $photoboothSession->templateVersion?->name_snapshot ?? 'photostrip',
         );
 
-        return Storage::disk('local')->response(
+        return Storage::disk($mediaStorage->diskName($photoboothSession->composition_disk))->response(
             $photoboothSession->composition_path,
             $name.'-'.$photoboothSession->getKey().'.png',
             [

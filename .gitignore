@@ -26,3 +26,5 @@ yarn-error.log
 /database/*.sqlite-*
 /backups/
 /deployment/local-certs/
+
+/storage/framework/sora-runtime/

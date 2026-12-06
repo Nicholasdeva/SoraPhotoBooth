@@ -6,6 +6,7 @@ use App\Http\Requests\SaveStripDesignerRequest;
 use App\Models\StripAsset;
 use App\Models\StripCategory;
 use App\Models\StripTemplate;
+use App\Services\MediaStorage;
 use App\Services\StripDesignerManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -80,7 +81,7 @@ class StripDesignerController extends Controller
                     'layer_order' => $element->layer_order,
                     'asset_id' => $element->asset_id,
                     'asset_token' => null,
-                    'asset_url' => $element->asset && $element->asset->disk === 'local'
+                    'asset_url' => $element->asset
                         ? route($routePrefix.'.templates.designer.assets.show', [$template, $element->asset])
                         : null,
                     'config' => $element->config_json,
@@ -133,16 +134,16 @@ class StripDesignerController extends Controller
         Request $request,
         StripTemplate $template,
         StripAsset $asset,
+        MediaStorage $mediaStorage,
     ): StreamedResponse {
         $this->authorize('view', $template);
         abort_unless(
             (int) $asset->template_id === (int) $template->getKey()
-                && $asset->disk === 'local'
-                && Storage::disk('local')->exists($asset->path),
+                && $mediaStorage->exists($asset->disk, $asset->path),
             404,
         );
 
-        return Storage::disk('local')->response(
+        return Storage::disk($mediaStorage->diskName($asset->disk))->response(
             $asset->path,
             basename($asset->path),
             [

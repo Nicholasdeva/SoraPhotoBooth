@@ -21,7 +21,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StripTemplateController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, MediaStorage $mediaStorage): View
     {
         $this->authorize('viewAny', StripTemplate::class);
 
@@ -64,7 +64,7 @@ class StripTemplateController extends Controller
 
         foreach ($templates as $template) {
             $versionOverlay = $template->latestVersion?->design_json['overlay'] ?? null;
-            $asset = is_array($versionOverlay) && ($versionOverlay['disk'] ?? null) === 'local'
+            $asset = is_array($versionOverlay) && is_string($versionOverlay['disk'] ?? null)
                 ? (object) $versionOverlay
                 : null;
             $asset ??= $template->assets
@@ -75,9 +75,9 @@ class StripTemplateController extends Controller
             $template->setAttribute(
                 'preview_url',
                 $asset
-                    && ($asset->disk ?? null) === 'local'
+                    && is_string($asset->disk ?? null)
                     && is_string($asset->path ?? null)
-                    && Storage::disk('local')->exists($asset->path)
+                    && $mediaStorage->exists($asset->disk, $asset->path)
                     ? route($routePrefix.'.templates.preview', $template)
                     : null,
             );
@@ -91,7 +91,7 @@ class StripTemplateController extends Controller
         ]);
     }
 
-    public function show(Request $request, StripTemplate $template): View
+    public function show(Request $request, StripTemplate $template, MediaStorage $mediaStorage): View
     {
         $this->authorize('view', $template);
         $template->load([
@@ -104,9 +104,9 @@ class StripTemplateController extends Controller
         $currentVersion = $template->versions->first();
         $currentOverlay = $currentVersion?->design_json['overlay'] ?? null;
         $currentPreviewUrl = is_array($currentOverlay)
-            && ($currentOverlay['disk'] ?? null) === 'local'
+            && is_string($currentOverlay['disk'] ?? null)
             && is_string($currentOverlay['path'] ?? null)
-            && Storage::disk('local')->exists($currentOverlay['path'])
+            && $mediaStorage->exists($currentOverlay['disk'], $currentOverlay['path'])
                 ? route($routePrefix.'.templates.versions.preview', [$template, $currentVersion])
                 : null;
 
@@ -115,7 +115,7 @@ class StripTemplateController extends Controller
                 ->where('asset_type', 'overlay')
                 ->sortByDesc('id')
                 ->first();
-            if ($fallbackOverlay?->disk === 'local' && Storage::disk('local')->exists($fallbackOverlay->path)) {
+            if ($fallbackOverlay && $mediaStorage->exists($fallbackOverlay->disk, $fallbackOverlay->path)) {
                 $currentPreviewUrl = route($routePrefix.'.templates.preview', $template);
             }
         }
@@ -137,6 +137,7 @@ class StripTemplateController extends Controller
     public function detectFrames(
         Request $request,
         AutomaticPhotoFrameDetector $detector,
+        MediaStorage $mediaStorage,
         ?StripTemplate $template = null,
     ): JsonResponse {
         if ($template) {
@@ -149,22 +150,22 @@ class StripTemplateController extends Controller
                 ->latest('id')
                 ->first();
 
-            if (
-                ! $overlay
-                || $overlay->disk !== 'local'
-                || ! Storage::disk('local')->exists($overlay->path)
-            ) {
+            if (! $overlay || ! $mediaStorage->exists($overlay->disk, $overlay->path)) {
                 throw ValidationException::withMessages([
-                    'png' => 'File PNG lokal untuk template ini tidak tersedia.',
+                    'png' => 'File PNG template ini tidak tersedia.',
                 ]);
             }
 
-            $png = new UploadedFile(
-                Storage::disk('local')->path($overlay->path),
-                basename($overlay->path),
-                $overlay->mime_type,
-                null,
-                true,
+            $frames = $mediaStorage->withLocalPath(
+                $mediaStorage->diskName($overlay->disk),
+                $overlay->path,
+                fn (string $path): array => $detector->detect(new UploadedFile(
+                    $path,
+                    basename($overlay->path),
+                    $overlay->mime_type,
+                    null,
+                    true,
+                )),
             );
         } else {
             $data = $request->validate([
@@ -178,10 +179,10 @@ class StripTemplateController extends Controller
                     'dimensions:min_width=100,min_height=100,max_width=6000,max_height=6000',
                 ],
             ]);
-            $png = $data['png'];
+            $frames = $detector->detect($data['png']);
         }
 
-        return response()->json($detector->detect($png));
+        return response()->json($frames);
     }
 
     public function store(SaveStripTemplateRequest $request, StripTemplateManager $manager): RedirectResponse
@@ -290,6 +291,7 @@ class StripTemplateController extends Controller
         Request $request,
         StripTemplate $template,
         StripTemplateVersion $version,
+        MediaStorage $mediaStorage,
     ): StreamedResponse {
         $this->authorize('view', $template);
         abort_unless((int) $version->template_id === (int) $template->getKey(), 404);
@@ -297,13 +299,13 @@ class StripTemplateController extends Controller
 
         abort_unless(
             is_array($overlay)
-                && ($overlay['disk'] ?? null) === 'local'
+                && is_string($overlay['disk'] ?? null)
                 && is_string($overlay['path'] ?? null)
-                && Storage::disk('local')->exists($overlay['path']),
+                && $mediaStorage->exists($overlay['disk'], $overlay['path']),
             404,
         );
 
-        return Storage::disk('local')->response(
+        return Storage::disk($mediaStorage->diskName($overlay['disk']))->response(
             $overlay['path'],
             basename($overlay['path']),
             [
@@ -315,7 +317,7 @@ class StripTemplateController extends Controller
         );
     }
 
-    public function preview(Request $request, StripTemplate $template): StreamedResponse
+    public function preview(Request $request, StripTemplate $template, MediaStorage $mediaStorage): StreamedResponse
     {
         $this->authorize('view', $template);
 
@@ -331,13 +333,13 @@ class StripTemplateController extends Controller
         }
 
         abort_unless(
-            ($overlay['disk'] ?? null) === 'local'
+            is_string($overlay['disk'] ?? null)
                 && is_string($overlay['path'] ?? null)
-                && Storage::disk('local')->exists($overlay['path']),
+                && $mediaStorage->exists($overlay['disk'], $overlay['path']),
             404,
         );
 
-        return Storage::disk('local')->response(
+        return Storage::disk($mediaStorage->diskName($overlay['disk']))->response(
             $overlay['path'],
             basename($overlay['path']),
             [
