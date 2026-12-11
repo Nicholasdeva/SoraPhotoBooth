@@ -43,15 +43,52 @@ if [ "${APP_ENV:-}" = "production" ]; then
             ;;
     esac
 
-    if [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ] \
-        || [ -z "${AWS_DEFAULT_REGION:-}" ] || [ -z "${AWS_BUCKET:-}" ]; then
-        echo "AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION, and AWS_BUCKET are required for persistent object storage." >&2
+    check_storage_variable() {
+        case "$1" in
+            AWS_ACCESS_KEY_ID) value="${AWS_ACCESS_KEY_ID:-}" ;;
+            AWS_SECRET_ACCESS_KEY) value="${AWS_SECRET_ACCESS_KEY:-}" ;;
+            AWS_DEFAULT_REGION) value="${AWS_DEFAULT_REGION:-}" ;;
+            AWS_BUCKET) value="${AWS_BUCKET:-}" ;;
+            *) return 2 ;;
+        esac
+
+        if [ -n "$value" ]; then
+            printf '%s: SET\n' "$1"
+        else
+            printf '%s: MISSING\n' "$1"
+            return 1
+        fi
+    }
+
+    missing_storage_variables=0
+    check_storage_variable AWS_ACCESS_KEY_ID || missing_storage_variables=1
+    check_storage_variable AWS_SECRET_ACCESS_KEY || missing_storage_variables=1
+    check_storage_variable AWS_DEFAULT_REGION || missing_storage_variables=1
+    check_storage_variable AWS_BUCKET || missing_storage_variables=1
+
+    if [ "$missing_storage_variables" -ne 0 ]; then
+        echo "Persistent object storage environment check failed." >&2
         exit 64
     fi
 
     if [ "${FILESYSTEM_DISK}" = "r2" ] && [ -z "${AWS_ENDPOINT:-}" ]; then
         echo "AWS_ENDPOINT must be set when FILESYSTEM_DISK=r2." >&2
         exit 64
+    fi
+
+    if [ -n "${AWS_ENDPOINT:-}" ]; then
+        case "$AWS_ENDPOINT" in
+            https://*) ;;
+            *)
+                echo "AWS_ENDPOINT must use HTTPS in production." >&2
+                exit 64
+                ;;
+        esac
+
+        if [ "${AWS_USE_PATH_STYLE_ENDPOINT:-false}" != "true" ]; then
+            echo "Set AWS_USE_PATH_STYLE_ENDPOINT=true for custom S3-compatible endpoints such as Supabase Storage." >&2
+            exit 64
+        fi
     fi
 fi
 
