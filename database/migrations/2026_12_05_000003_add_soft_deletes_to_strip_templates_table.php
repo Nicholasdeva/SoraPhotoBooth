@@ -13,7 +13,7 @@ return new class extends Migration
             $table->softDeletes();
         });
 
-        DB::statement('CREATE UNIQUE INDEX strip_templates_single_default ON strip_templates (is_default) WHERE is_default = 1 AND deleted_at IS NULL');
+        DB::statement('CREATE UNIQUE INDEX strip_templates_single_default ON strip_templates (is_default) WHERE is_default = TRUE AND deleted_at IS NULL');
     }
 
     public function down(): void

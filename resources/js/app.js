@@ -2,6 +2,7 @@ import './bootstrap';
 import './photobooth';
 import './strip-designer';
 import './template-frame-detection';
+import QRCode from 'qrcode';
 
 const sidebar = document.querySelector('[data-sidebar]');
 const sidebarToggle = document.querySelector('[data-sidebar-toggle]');
@@ -96,4 +97,68 @@ document.querySelector('[data-login-form]')?.addEventListener('submit', () => {
     submitButton.disabled = true;
     spinner.hidden = false;
     label.textContent = 'Memeriksa akun...';
+});
+
+const qrSection = document.querySelector('[data-session-qr]');
+const qrDialog = document.querySelector('[data-qr-dialog]');
+const qrPreview = qrSection?.querySelector('[data-qr-preview]');
+const qrPreviewError = qrSection?.querySelector('[data-qr-preview-error]');
+const qrCanvas = qrDialog?.querySelector('[data-qr-expanded]');
+const qrError = qrDialog?.querySelector('[data-qr-error]');
+
+if (qrSection && qrPreview && qrPreviewError) {
+    QRCode.toCanvas(qrPreview, qrSection.dataset.qrUrl, {
+        width: 200,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+    }).catch((error) => {
+        qrPreviewError.textContent = 'QR Code gagal dibuat. Periksa URL unduhan dan coba lagi.';
+        qrPreviewError.hidden = false;
+        console.error('Session download QR preview generation failed.', error);
+    });
+}
+
+qrSection?.querySelector('[data-qr-open]')?.addEventListener('click', async () => {
+    if (!qrDialog || !qrCanvas || !qrError) return;
+
+    try {
+        await QRCode.toCanvas(qrCanvas, qrSection.dataset.qrUrl, {
+            width: 440,
+            margin: 2,
+            errorCorrectionLevel: 'M',
+        });
+        qrError.hidden = true;
+        qrDialog.showModal();
+    } catch (error) {
+        qrError.textContent = 'QR Code gagal dibuat. Periksa URL unduhan dan coba lagi.';
+        qrError.hidden = false;
+        console.error('Session download QR generation failed.', error);
+    }
+});
+
+qrDialog?.querySelector('[data-qr-close]')?.addEventListener('click', () => qrDialog.close());
+qrDialog?.querySelector('[data-qr-save]')?.addEventListener('click', () => {
+    if (!qrCanvas) return;
+
+    const link = document.createElement('a');
+    link.download = 'sora-photobooth-qr.png';
+    link.href = qrCanvas.toDataURL('image/png');
+    link.click();
+});
+
+document.querySelector('[data-fullscreen-photobooth]')?.addEventListener('click', async (event) => {
+    const target = document.querySelector('[data-photobooth]');
+    if (!target) return;
+
+    try {
+        if (!document.fullscreenElement) {
+            await target.requestFullscreen();
+            event.currentTarget.textContent = 'Keluar fullscreen';
+        } else {
+            await document.exitFullscreen();
+            event.currentTarget.textContent = 'Mode fullscreen';
+        }
+    } catch (error) {
+        event.currentTarget.textContent = 'Fullscreen tidak tersedia';
+    }
 });

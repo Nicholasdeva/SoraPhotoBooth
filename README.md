@@ -47,7 +47,9 @@ Copy-Item .env.example .env
 Edit `.env` before continuing. Keep `DB_CONNECTION=sqlite`,
 `SESSION_DRIVER=file`, `CACHE_STORE=file`, `QUEUE_CONNECTION=sync`,
 `FILESYSTEM_DISK=local`, and `APP_DEBUG=false`. Set `APP_URL` to the URL used by
-the browser. Keep `.env` and `APP_KEY` private.
+the browser. For QR downloads, set it to the HTTPS hostname reachable by the
+phone (for example `https://sora.home.arpa`), never `localhost` or a loopback
+address. Keep `.env` and `APP_KEY` private.
 
 Create the SQLite file only if it does not already exist:
 
@@ -241,11 +243,34 @@ HDMI capture card may appear as a browser camera if its driver and browser
 expose it; detection, continuous preview, snapshot quality, and stability
 depend on the actual laptop, card, camera, cabling, and browser. Sony a6000
 remote shutter and automatic transfer of original camera files are not
-implemented or tested. Sora supports manual import of an original JPEG into a
-session slot and optional private ARW sidecar storage; this does not prove that
-the camera or tethering software transferred the selected file. See
+implemented or tested. Captures are taken from the browser camera preview; the
+original captured image is retained separately from its edited/rendered output. See
 [`docs/SONY_A6000_CAMERA_AUDIT.md`](./docs/SONY_A6000_CAMERA_AUDIT.md) for the
 compatibility audit and hardware verification checklist.
+
+## Session downloads and QR codes
+
+Completed sessions can be downloaded directly. The result page creates a
+random, persistent access token for that session and encodes its public
+download page in a QR code. The link does not expire while the session and its
+files remain available. Treat it as a bearer link: anyone with the QR code can
+view and download only that session's results. It supports individual photo
+downloads and a ZIP containing the final photos and photostrip.
+
+The QR URL uses `APP_URL`; set it to the HTTPS hostname reachable by client
+devices. QR rendering happens locally in the browser and does not send the
+token to a third-party QR service.
+
+The app continues to use Laravel's storage abstraction. Local development uses
+the private `local` disk. Supabase/S3-compatible object storage can be enabled
+later by setting `FILESYSTEM_DISK=s3`, `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT`,
+and `AWS_USE_PATH_STYLE_ENDPOINT=true` in the production environment. Preserve
+database and file paths during migration. Vercel is not compatible with this
+project's current local SQLite and local filesystem assumptions without a
+PostgreSQL/Supabase database, private object storage, persistent runtime
+configuration, and Laravel serverless preparation. No deployment is performed
+automatically.
 
 ## Troubleshooting
 

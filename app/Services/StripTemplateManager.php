@@ -20,6 +20,7 @@ class StripTemplateManager
 {
     public function __construct(
         private readonly TemplateVersionService $versions,
+        private readonly MediaStorage $mediaStorage,
     ) {}
 
     public function create(array $data, UploadedFile $png, User $actor): StripTemplate
@@ -195,32 +196,29 @@ class StripTemplateManager
                     'updated_by' => $actor->getKey(),
                 ]);
 
-                $disk = Storage::disk('local');
+                $diskName = $this->mediaStorage->defaultDiskName();
                 $assetIdMap = [];
 
                 foreach ($source->assets as $sourceAsset) {
                     $extension = strtolower(pathinfo($sourceAsset->path, PATHINFO_EXTENSION));
+                    $sourceDisk = $this->mediaStorage->diskName($sourceAsset->disk);
 
                     if (
-                        $sourceAsset->disk !== 'local'
-                        || ! preg_match('/\A[a-z0-9]{1,10}\z/', $extension)
-                        || ! $disk->exists($sourceAsset->path)
+                        ! preg_match('/\A[a-z0-9]{1,10}\z/', $extension)
+                        || ! $this->mediaStorage->exists($sourceDisk, $sourceAsset->path)
                     ) {
                         throw ValidationException::withMessages([
-                            'template' => 'Semua file aset template harus tersedia di penyimpanan lokal.',
+                            'template' => 'Semua file aset template harus tersedia di penyimpanannya.',
                         ]);
                     }
 
                     $path = 'templates/'.$copy->getKey().'/'.Str::uuid().'.'.$extension;
-
-                    if (! $disk->copy($sourceAsset->path, $path)) {
-                        throw new RuntimeException('File aset gagal disalin ke penyimpanan lokal.');
-                    }
-
                     $storedPaths[] = $path;
+
+                    $this->mediaStorage->copy($sourceDisk, $sourceAsset->path, $diskName, $path);
                     $copyAsset = $copy->assets()->create([
                         'asset_type' => $sourceAsset->asset_type,
-                        'disk' => 'local',
+                        'disk' => $diskName,
                         'path' => $path,
                         'mime_type' => $sourceAsset->mime_type,
                         'size_bytes' => $sourceAsset->size_bytes,
@@ -341,8 +339,7 @@ class StripTemplateManager
                 ! is_array($snapshot)
                 || ! in_array($version->source_type_snapshot, ['png', 'designer'], true)
                 || ! $overlay
-                || $overlay->disk !== 'local'
-                || ! Storage::disk('local')->exists($overlay->path)
+                || ! $this->mediaStorage->exists($overlay->disk, $overlay->path)
             ) {
                 throw ValidationException::withMessages([
                     'version' => 'Snapshot atau file overlay versi ini tidak tersedia untuk dipulihkan.',
@@ -436,7 +433,7 @@ class StripTemplateManager
             ->where('path', $snapshot['path'] ?? '')
             ->first();
 
-        if (! $asset || $asset->disk !== 'local' || ! Storage::disk('local')->exists($asset->path)) {
+        if (! $asset || ! $this->mediaStorage->exists($asset->disk, $asset->path)) {
             throw ValidationException::withMessages([
                 'version' => 'Aset yang diperlukan oleh snapshot sudah tidak tersedia.',
             ]);
@@ -497,14 +494,15 @@ class StripTemplateManager
         array &$storedPaths,
     ): StripAsset {
         $path = 'templates/'.$template->getKey().'/'.Str::uuid().'.png';
-        $storedPath = Storage::disk('local')->putFileAs(
+        $diskName = $this->mediaStorage->defaultDiskName();
+        $storedPath = Storage::disk($diskName)->putFileAs(
             'templates/'.$template->getKey(),
             $png,
             basename($path),
         );
 
         if (! is_string($storedPath)) {
-            throw new RuntimeException('File PNG gagal disimpan ke penyimpanan lokal.');
+            throw new RuntimeException('File PNG gagal disimpan ke penyimpanan.');
         }
 
         $storedPaths[] = $storedPath;
@@ -517,7 +515,7 @@ class StripTemplateManager
 
         return $template->assets()->create([
             'asset_type' => 'overlay',
-            'disk' => 'local',
+            'disk' => $diskName,
             'path' => $storedPath,
             'mime_type' => 'image/png',
             'size_bytes' => $png->getSize(),
@@ -545,14 +543,19 @@ class StripTemplateManager
     {
         foreach (array_unique($paths) as $path) {
             try {
-                if (Storage::disk('local')->exists($path) && ! Storage::disk('local')->delete($path)) {
+                $diskName = $this->mediaStorage->defaultDiskName();
+                $disk = Storage::disk($diskName);
+
+                if ($disk->exists($path) && ! $disk->delete($path)) {
                     Log::critical('Failed to clean up a template upload after a database error.', [
+                        'disk' => $diskName,
                         'path' => $path,
                         'exception' => $cause,
                     ]);
                 }
             } catch (Throwable $cleanupException) {
                 Log::critical('Failed to clean up a template upload after a database error.', [
+                    'disk' => config('filesystems.default', 'local'),
                     'path' => $path,
                     'exception' => $cleanupException,
                     'original_exception' => $cause,

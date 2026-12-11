@@ -18,6 +18,7 @@ class StripDesignerManager
 {
     public function __construct(
         private readonly TemplateVersionService $versions,
+        private readonly MediaStorage $mediaStorage,
     ) {}
 
     public function create(array $data, UploadedFile $overlay, array $uploads, User $actor): StripTemplate
@@ -155,21 +156,22 @@ class StripDesignerManager
         }
 
         $path = 'templates/'.$template->getKey().'/'.Str::uuid().'.'.$extension;
-        $storedPath = Storage::disk('local')->putFileAs(
+        $diskName = $this->mediaStorage->defaultDiskName();
+        $storedPath = Storage::disk($diskName)->putFileAs(
             'templates/'.$template->getKey(),
             $file,
             basename($path),
         );
 
         if (! is_string($storedPath)) {
-            throw new RuntimeException('File aset gagal disimpan ke penyimpanan lokal.');
+            throw new RuntimeException('File aset gagal disimpan ke penyimpanan.');
         }
 
         $storedPaths[] = $storedPath;
 
         return $template->assets()->create([
             'asset_type' => $type,
-            'disk' => 'local',
+            'disk' => $diskName,
             'path' => $storedPath,
             'mime_type' => $image['mime'],
             'size_bytes' => $file->getSize(),
@@ -243,7 +245,6 @@ class StripDesignerManager
     {
         return $template->assets()
             ->whereKey($assetId)
-            ->where('disk', 'local')
             ->firstOrFail();
     }
 
@@ -276,14 +277,19 @@ class StripDesignerManager
     {
         foreach (array_unique($paths) as $path) {
             try {
-                if (Storage::disk('local')->exists($path) && ! Storage::disk('local')->delete($path)) {
+                $diskName = $this->mediaStorage->defaultDiskName();
+                $disk = Storage::disk($diskName);
+
+                if ($disk->exists($path) && ! $disk->delete($path)) {
                     Log::critical('Failed to clean up a Strip Designer upload after a database error.', [
+                        'disk' => $diskName,
                         'path' => $path,
                         'exception' => $cause,
                     ]);
                 }
             } catch (Throwable $cleanupException) {
                 Log::critical('Failed to clean up a Strip Designer upload after a database error.', [
+                    'disk' => config('filesystems.default', 'local'),
                     'path' => $path,
                     'exception' => $cleanupException,
                     'original_exception' => $cause,

@@ -25,10 +25,9 @@ class TemplateVersionService
             if ($overlayOverride && (
                 (int) $overlayOverride->template_id !== (int) $template->getKey()
                 || $overlayOverride->asset_type !== 'overlay'
-                || $overlayOverride->disk !== 'local'
             )) {
                 throw ValidationException::withMessages([
-                    'version' => 'Overlay versi harus menjadi aset lokal milik template ini.',
+                    'version' => 'Overlay versi harus menjadi aset milik template ini.',
                 ]);
             }
 
