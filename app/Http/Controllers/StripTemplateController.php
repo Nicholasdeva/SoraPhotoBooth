@@ -8,6 +8,7 @@ use App\Models\StripCategory;
 use App\Models\StripTemplate;
 use App\Models\StripTemplateVersion;
 use App\Services\AutomaticPhotoFrameDetector;
+use App\Services\MediaStorage;
 use App\Services\StripTemplateManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;

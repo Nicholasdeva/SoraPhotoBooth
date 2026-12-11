@@ -7,7 +7,7 @@
     <title>@yield('title', 'Dashboard') | {{ config('app.name') }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="min-h-screen bg-slate-100 font-sans text-slate-900 antialiased">
+<body class="h-screen overflow-hidden bg-slate-100 font-sans text-slate-900 antialiased">
     @php
         $isAdmin = auth()->user()->isAdmin();
         $navigation = $isAdmin
@@ -18,7 +18,6 @@
                 ['key' => 'categories', 'label' => 'Kategori', 'route' => 'admin.categories.index', 'icon' => 'category'],
                 ['key' => 'sessions', 'label' => 'Sesi Photobooth', 'route' => 'admin.sessions.index', 'icon' => 'camera'],
                 ['key' => 'staff', 'label' => 'Manajemen Staff', 'route' => 'admin.staff.index', 'icon' => 'users'],
-                ['key' => 'settings', 'label' => 'Pengaturan', 'route' => 'admin.settings.index', 'icon' => 'settings'],
             ]
             : [
                 ['key' => 'dashboard', 'label' => 'Dashboard', 'route' => 'staff.dashboard', 'icon' => 'dashboard'],
@@ -30,7 +29,7 @@
         $activeNavigation = $activeNavigation ?? 'dashboard';
     @endphp
 
-    <div class="min-h-screen md:flex">
+    <div class="h-screen md:flex">
         <button
             type="button"
             class="fixed inset-0 z-20 hidden bg-slate-950/60 backdrop-blur-sm md:hidden"
@@ -39,7 +38,7 @@
         ></button>
 
         <aside
-            class="fixed inset-y-0 left-0 z-30 flex w-[17rem] -translate-x-full flex-col border-r border-white/10 bg-[#0b1324] text-slate-300 transition-transform duration-200 md:static md:translate-x-0"
+            class="fixed inset-y-0 left-0 z-30 flex w-[17rem] -translate-x-full flex-col border-r border-white/10 bg-[#0b1324] text-slate-300 transition-transform duration-200 md:fixed md:translate-x-0"
             data-sidebar
             aria-label="Navigasi utama"
         >
@@ -51,7 +50,7 @@
                 </span>
             </a>
 
-            <div class="px-4 pt-7">
+            <div class="min-h-0 flex-1 overflow-y-auto px-4 pt-7">
                 <p class="px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">Menu utama</p>
                 <nav class="mt-3 space-y-1">
                     @foreach ($navigation as $item)
@@ -75,7 +74,7 @@
                 </nav>
             </div>
 
-            <div class="mt-auto p-4">
+            <div class="shrink-0 p-4">
                 <div class="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
                     <div class="flex items-center gap-2 text-xs font-medium text-slate-200">
                         <span class="relative flex h-2 w-2">
@@ -90,8 +89,8 @@
             </div>
         </aside>
 
-        <div class="min-w-0 flex-1">
-            <header class="sticky top-0 z-10 flex h-[76px] items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl sm:px-7 lg:px-10">
+        <div class="flex h-screen min-w-0 flex-1 flex-col md:ml-[17rem]">
+            <header class="sticky top-0 z-10 flex h-[76px] shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl sm:px-7 lg:px-10">
                 <div class="flex min-w-0 items-center gap-3">
                     <button
                         type="button"
@@ -124,7 +123,7 @@
                 </div>
             </header>
 
-            <main class="mx-auto w-full max-w-[1440px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
+            <main class="mx-auto w-full max-w-[1440px] flex-1 overflow-y-auto px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
                 @yield('content')
             </main>
         </div>

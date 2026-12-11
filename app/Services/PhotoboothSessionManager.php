@@ -54,12 +54,8 @@ class PhotoboothSessionManager
             'countdown_seconds' => $data['countdown_seconds'],
             'started_at' => now(),
             'metadata_json' => [
+                'mirror_enabled' => (bool) ($data['mirror_enabled'] ?? false),
                 'camera_source' => 'browser-media',
-                'sony_camera_bridge' => [
-                    'connected' => false,
-                    'remote_shutter' => false,
-                    'file_transfer' => false,
-                ],
             ],
         ]);
     }
@@ -69,6 +65,7 @@ class PhotoboothSessionManager
         int $position,
         UploadedFile $image,
         User $operator,
+        bool $mirrorEnabled = false,
     ): Photo {
         return $this->persistPhoto(
             $session,
@@ -77,83 +74,10 @@ class PhotoboothSessionManager
             $operator,
             [
                 'source' => 'browser-media-preview',
+                'mirror_enabled' => $mirrorEnabled,
                 'mime_type' => $image->getMimeType(),
                 'size_bytes' => $image->getSize(),
             ],
-        );
-    }
-
-    public function importOriginalPhoto(
-        PhotoboothSession $session,
-        int $position,
-        UploadedFile $image,
-        ?UploadedFile $rawFile,
-        User $operator,
-    ): Photo {
-        $this->authorizeOperator($session, $operator);
-        $this->assertCapturing($session);
-
-        if ($position < 1 || $position > $session->photo_count) {
-            throw ValidationException::withMessages([
-                'position' => 'Posisi foto berada di luar jumlah foto sesi ini.',
-            ]);
-        }
-
-        $imageInfo = @getimagesize($image->getRealPath());
-        if (
-            $imageInfo === false
-            || $imageInfo['mime'] !== 'image/jpeg'
-            || ! in_array(strtolower($image->getClientOriginalExtension()), ['jpg', 'jpeg'], true)
-        ) {
-            throw ValidationException::withMessages([
-                'photo' => 'Impor harus menggunakan file JPEG asli yang valid.',
-            ]);
-        }
-
-        if ($rawFile && strtolower($rawFile->getClientOriginalExtension()) !== 'arw') {
-            throw ValidationException::withMessages([
-                'raw_file' => 'File RAW pendamping harus menggunakan format ARW.',
-            ]);
-        }
-
-        $sha256 = hash_file('sha256', $image->getRealPath());
-        if (! is_string($sha256)) {
-            throw new RuntimeException('Checksum foto impor tidak dapat dihitung.');
-        }
-
-        $importMetadata = [
-            'method' => 'manual-file-import',
-            'imported_at' => now()->toIso8601String(),
-            'sha256' => $sha256,
-            'width' => $imageInfo[0],
-            'height' => $imageInfo[1],
-            'camera_exif' => $this->readCameraExif($image->getRealPath()),
-        ];
-
-        if ($rawFile) {
-            $rawSha256 = hash_file('sha256', $rawFile->getRealPath());
-            if (! is_string($rawSha256)) {
-                throw new RuntimeException('Checksum file ARW tidak dapat dihitung.');
-            }
-
-            $importMetadata['raw_file'] = [
-                'sha256' => $rawSha256,
-                'size_bytes' => $rawFile->getSize(),
-            ];
-        }
-
-        return $this->persistPhoto(
-            $session,
-            $position,
-            $image,
-            $operator,
-            [
-                'source' => 'manual-file-import',
-                'mime_type' => 'image/jpeg',
-                'size_bytes' => $image->getSize(),
-                'import' => $importMetadata,
-            ],
-            $rawFile,
         );
     }
 
@@ -163,7 +87,6 @@ class PhotoboothSessionManager
         UploadedFile $image,
         User $operator,
         array $metadata,
-        ?UploadedFile $rawFile = null,
     ): Photo {
         $this->authorizeOperator($session, $operator);
         $this->assertCapturing($session);
@@ -187,29 +110,11 @@ class PhotoboothSessionManager
             throw new RuntimeException('Foto gagal disimpan ke penyimpanan.');
         }
 
-        $storedRawPath = null;
-        if ($rawFile) {
-            $storedRawPath = $disk->putFileAs(
-                'photobooth/'.$session->getKey().'/photos/originals',
-                $rawFile,
-                Str::uuid().'.arw',
-            );
-            if (! is_string($storedRawPath)) {
-                $this->removeStoredFile($diskName, $storedPath, new RuntimeException('File ARW gagal disimpan.'));
-
-                throw new RuntimeException('File ARW gagal disimpan ke penyimpanan.');
-            }
-            $metadata['import']['raw_file']['disk'] = $diskName;
-            $metadata['import']['raw_file']['path'] = $storedRawPath;
-        }
-
         try {
             $previousPath = null;
             $previousDisk = null;
             $previousRenderedPath = null;
             $previousRenderedDisk = null;
-            $previousRawPath = null;
-            $previousRawDisk = null;
             $photo = DB::transaction(function () use (
                 $session,
                 $position,
@@ -221,8 +126,6 @@ class PhotoboothSessionManager
                 &$previousDisk,
                 &$previousRenderedPath,
                 &$previousRenderedDisk,
-                &$previousRawPath,
-                &$previousRawDisk,
             ): Photo {
                 $lockedSession = PhotoboothSession::query()
                     ->lockForUpdate()
@@ -237,22 +140,6 @@ class PhotoboothSessionManager
                     ]);
                 }
 
-                if (isset($metadata['import']['sha256'])) {
-                    $duplicate = Photo::query()
-                        ->where('metadata_json->import->sha256', $metadata['import']['sha256'])
-                        ->where(function ($query) use ($lockedSession, $position) {
-                            $query->where('session_id', '!=', $lockedSession->getKey())
-                                ->orWhere('position', '!=', $position);
-                        })
-                        ->first();
-
-                    if ($duplicate) {
-                        throw ValidationException::withMessages([
-                            'photo' => 'File JPEG ini sudah terhubung ke foto lain.',
-                        ]);
-                    }
-                }
-
                 $photo = Photo::query()->firstOrNew([
                     'session_id' => $lockedSession->getKey(),
                     'position' => $position,
@@ -261,11 +148,6 @@ class PhotoboothSessionManager
                 $previousDisk = $photo->exists ? $this->mediaStorage->diskName($photo->original_disk) : null;
                 $previousRenderedPath = $photo->exists ? $photo->rendered_path : null;
                 $previousRenderedDisk = $photo->exists ? $this->mediaStorage->diskName($photo->rendered_disk) : null;
-                $previousRawFile = $photo->metadata_json['import']['raw_file'] ?? null;
-                $previousRawPath = is_array($previousRawFile) ? ($previousRawFile['path'] ?? null) : null;
-                $previousRawDisk = is_array($previousRawFile)
-                    ? $this->mediaStorage->diskName($previousRawFile['disk'] ?? null)
-                    : null;
                 $photo->fill([
                     'status' => 'captured',
                     'original_disk' => $diskName,
@@ -281,45 +163,13 @@ class PhotoboothSessionManager
             });
         } catch (Throwable $exception) {
             $this->removeStoredFile($diskName, $storedPath, $exception);
-            if ($storedRawPath) {
-                $this->removeStoredFile($diskName, $storedRawPath, $exception);
-            }
 
             throw $exception;
         }
 
         $this->removeReplacedFile($previousDisk, $previousPath, $diskName, $storedPath, $photo, 'original');
         $this->removeReplacedFile($previousRenderedDisk, $previousRenderedPath, null, null, $photo, 'render');
-        $this->removeReplacedFile(
-            $previousRawDisk,
-            $previousRawPath,
-            $storedRawPath ? $diskName : null,
-            $storedRawPath,
-            $photo,
-            'RAW original',
-        );
-
         return $photo;
-    }
-
-    private function readCameraExif(string $imagePath): array
-    {
-        if (! function_exists('exif_read_data')) {
-            return [];
-        }
-
-        $metadata = @exif_read_data($imagePath, null, true, false);
-        if (! is_array($metadata)) {
-            return [];
-        }
-
-        $camera = [
-            'make' => $metadata['IFD0']['Make'] ?? null,
-            'model' => $metadata['IFD0']['Model'] ?? null,
-            'date_time_original' => $metadata['EXIF']['DateTimeOriginal'] ?? null,
-        ];
-
-        return array_filter($camera, fn ($value) => is_string($value) && $value !== '');
     }
 
     public function editPhoto(

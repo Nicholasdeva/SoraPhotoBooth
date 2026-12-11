@@ -49,4 +49,5 @@ class PhotoboothSession extends Model
     {
         return $this->hasMany(Photo::class, 'session_id')->orderBy('position');
     }
+
 }

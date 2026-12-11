@@ -14,6 +14,15 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [LandingPageController::class, 'index'])->name('home');
 Route::get('/landing-preview', [LandingPageController::class, 'preview'])->name('landing.preview');
 
+Route::prefix('shared/sessions/{photoboothSession}/{token}')
+    ->name('shared.sessions.')
+    ->group(function () {
+        Route::get('/', [PhotoboothController::class, 'publicDownload'])->name('show');
+        Route::get('/composition', [PhotoboothController::class, 'publicComposition'])->name('composition');
+        Route::get('/photos/{photo}', [PhotoboothController::class, 'publicPhoto'])->name('photos.show');
+        Route::get('/archive', [PhotoboothController::class, 'publicArchive'])->name('archive');
+    });
+
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
     Route::post('/login', [AuthenticatedSessionController::class, 'store'])->name('login.store');
@@ -40,14 +49,12 @@ Route::middleware(['auth', 'role:admin,staff'])
         Route::post('/sessions', [PhotoboothController::class, 'start'])->name('sessions.store');
         Route::get('/sessions/{photoboothSession}', [PhotoboothController::class, 'show'])->name('sessions.show');
         Route::post('/sessions/{photoboothSession}/photos', [PhotoboothController::class, 'storePhoto'])->name('sessions.photos.store');
-        Route::post('/sessions/{photoboothSession}/photos/import', [PhotoboothController::class, 'importPhoto'])->name('sessions.photos.import');
         Route::post('/sessions/{photoboothSession}/photos/{photo}/edit', [PhotoboothController::class, 'editPhoto'])->name('sessions.photos.edit');
         Route::delete('/sessions/{photoboothSession}/photos/{photo}/edit', [PhotoboothController::class, 'revertPhotoEdit'])->name('sessions.photos.revert');
         Route::post('/sessions/{photoboothSession}/complete', [PhotoboothController::class, 'complete'])->name('sessions.complete');
         Route::get('/sessions/{photoboothSession}/preview', [PhotoboothController::class, 'preview'])->name('sessions.preview');
         Route::get('/sessions/{photoboothSession}/download', [PhotoboothController::class, 'download'])->name('sessions.download');
         Route::get('/photos/{photo}', [PhotoboothController::class, 'photo'])->name('photos.show');
-        Route::get('/photos/{photo}/raw', [PhotoboothController::class, 'rawPhoto'])->name('photos.raw');
         Route::get('/photos/{photo}/rendered', [PhotoboothController::class, 'renderedPhoto'])->name('photos.rendered');
     });
 
@@ -74,16 +81,12 @@ Route::middleware(['auth', 'role:admin'])
         Route::get('templates/{template}/preview', [StripTemplateController::class, 'preview'])->name('templates.preview')->withTrashed();
         Route::resource('categories', StripCategoryController::class)->except('show');
         Route::get('/sessions', [PhotoboothController::class, 'history'])->name('sessions.index');
+        Route::delete('/sessions/{photoboothSession}', [PhotoboothController::class, 'destroySession'])->name('sessions.destroy');
         Route::view('/staff', 'dashboard.placeholder', [
             'pageTitle' => 'Manajemen Staff',
             'pageDescription' => 'Kelola akun dan akses Staff.',
             'activeNavigation' => 'staff',
         ])->name('staff.index');
-        Route::view('/settings', 'dashboard.placeholder', [
-            'pageTitle' => 'Pengaturan',
-            'pageDescription' => 'Pengaturan aplikasi akan tersedia di tahap berikutnya.',
-            'activeNavigation' => 'settings',
-        ])->name('settings.index');
     });
 
 Route::middleware(['auth', 'role:staff'])

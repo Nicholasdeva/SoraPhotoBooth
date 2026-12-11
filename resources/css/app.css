@@ -12,6 +12,10 @@
 }
 
 @layer components {
+    .camera-preview-mirrored {
+        transform: scaleX(-1);
+    }
+
     .template-preview-canvas {
         background-color: #e2e8f0;
         background-image:

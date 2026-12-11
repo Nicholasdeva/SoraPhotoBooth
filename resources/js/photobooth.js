@@ -1,12 +1,12 @@
 import { CameraBridge } from './camera-bridge';
 import { PhotoEditor } from './photo-editor';
+import { drawPhotoboothCover, setCameraPreviewMirror } from './photo-mirror';
 
 const root = document.querySelector('[data-photobooth]');
 
 if (root) {
     const camera = new CameraBridge();
     const templateList = JSON.parse(document.querySelector('[data-photobooth-templates]')?.textContent || '[]');
-    const cameraStatus = document.querySelector('[data-camera-status]');
     const cameraLabel = document.querySelector('[data-camera-label]');
     const cameraVideo = document.querySelector('[data-camera-video]');
     const cameraPlaceholder = document.querySelector('[data-camera-placeholder]');
@@ -17,12 +17,8 @@ if (root) {
     const photoCountInput = document.querySelector('[data-photo-count]');
     const countdownInput = document.querySelector('[data-countdown]');
     const captureButton = document.querySelector('[data-capture-photo]');
+    const mirrorToggle = document.querySelector('[data-mirror-toggle]');
     const captureHint = document.querySelector('[data-capture-hint]');
-    const manualImportTools = document.querySelector('[data-manual-import-tools]');
-    const importPhotoInput = document.querySelector('[data-import-photo]');
-    const importRawInput = document.querySelector('[data-import-raw]');
-    const importPositionInput = document.querySelector('[data-import-position]');
-    const importButton = document.querySelector('[data-import-button]');
     const countdownOverlay = document.querySelector('[data-countdown-overlay]');
     const captureProgress = document.querySelector('[data-capture-progress]');
     const sessionError = document.querySelector('[data-session-error]');
@@ -33,7 +29,6 @@ if (root) {
     const finalStatus = document.querySelector('[data-final-status]');
     const compositionCanvas = document.querySelector('[data-composition-preview]');
     const saveButton = document.querySelector('[data-save-composition]');
-    const downloadLink = document.querySelector('[data-download-composition]');
     const newSessionButton = document.querySelector('[data-new-session]');
     const localStorageStatus = document.querySelector('[data-local-storage-status]');
 
@@ -46,6 +41,7 @@ if (root) {
     let compositionBlob = null;
     let isBusy = false;
     let previewDeviceId = '';
+    let mirrorEnabled = false;
 
     const photoEditor = new PhotoEditor(
         document.querySelector('[data-photo-editor]'),
@@ -88,26 +84,16 @@ if (root) {
     function setBusy(busy) {
         isBusy = busy;
         captureButton.disabled = busy || !currentSession || currentSession.status === 'completed' || !camera.stream;
-        importButton.disabled = busy || !currentSession || currentSession.status === 'completed' || !importPhotoInput.files.length;
         startButton.disabled = busy || !selectedTemplate || Boolean(currentSession);
         saveButton.disabled = busy || !compositionBlob;
         if (currentSession) renderCapturedPhotos();
     }
 
-    function updateCameraRouteStatuses(statuses) {
-        const statusLabels = {
-            preview_ready: 'Ready',
-            disconnected: 'Disconnected',
-            unsupported: 'Unsupported',
-            experimental: 'Experimental',
-            ready: 'Ready',
-        };
-        Object.entries(statuses).forEach(([route, details]) => {
-            const element = document.querySelector(`[data-camera-route="${route}"]`);
-            if (element) {
-                element.textContent = `${statusLabels[details.status] || details.status}: ${details.detail}`;
-            }
-        });
+    function updateMirrorControl(enabled) {
+        mirrorEnabled = Boolean(enabled);
+        setCameraPreviewMirror(cameraVideo, mirrorEnabled);
+        mirrorToggle.setAttribute('aria-pressed', String(mirrorEnabled));
+        mirrorToggle.querySelector('[data-mirror-label]').textContent = mirrorEnabled ? 'Mirror ON' : 'Mirror OFF';
     }
 
     function persistLocalMetadata(status) {
@@ -136,47 +122,6 @@ if (root) {
         } catch (error) {
             localStorageStatus.textContent = 'Metadata sesi gagal ditulis ke penyimpanan browser; file dan data server tetap tersimpan lokal.';
             console.error('Photobooth browser metadata storage failed.', error);
-        }
-    }
-
-    async function importOriginalPhoto() {
-        if (!currentSession || isBusy || !importPhotoInput.files.length) {
-            return;
-        }
-
-        clearError();
-        const position = Number(importPositionInput.value);
-        const jpegFile = importPhotoInput.files[0];
-        const rawFile = importRawInput.files[0];
-        const formData = new FormData();
-        formData.append('position', String(position));
-        formData.append('photo', jpegFile);
-        if (rawFile) {
-            formData.append('raw_file', rawFile);
-        }
-
-        setBusy(true);
-        try {
-            const savedPhoto = await requestJson(currentSession.import_url, { method: 'POST', body: formData });
-            const dataUrl = await blobToDataUrl(jpegFile);
-            capturedImages.set(position, dataUrl);
-            editedImages.delete(position);
-            editingConfigs.delete(position);
-            photoRecords.set(position, savedPhoto);
-            delete captureButton.dataset.retakePosition;
-            compositionBlob = null;
-            finalSection.classList.add('hidden');
-            importPhotoInput.value = '';
-            importRawInput.value = '';
-            persistLocalMetadata('capturing');
-            renderCapturedPhotos();
-            captureHint.textContent = rawFile
-                ? `JPEG asli dan file ARW untuk foto ${position} tersimpan secara lokal.`
-                : `JPEG asli foto ${position} tersimpan secara lokal.`;
-        } catch (error) {
-            showError(error.message);
-        } finally {
-            setBusy(false);
         }
     }
 
@@ -218,8 +163,6 @@ if (root) {
         cameraVideo.hidden = false;
         cameraPlaceholder.hidden = true;
         cameraLabel.textContent = 'Preview aktif dari kamera browser';
-        cameraStatus.textContent = 'Preview browser aktif. Shutter dan transfer otomatis Sony belum tersedia; impor JPEG manual aktif.';
-        updateCameraRouteStatuses(camera.getStatus());
 
         try {
             const devices = await camera.listPreviewDevices();
@@ -236,7 +179,7 @@ if (root) {
             }
         } catch (error) {
             cameraDeviceWrap.hidden = true;
-            cameraStatus.textContent = 'Preview aktif, tetapi daftar perangkat kamera tidak dapat dibaca browser.';
+            cameraLabel.textContent = 'Preview aktif; daftar perangkat kamera tidak tersedia';
             console.error('Photobooth camera device enumeration failed.', error);
         }
     }
@@ -268,15 +211,8 @@ if (root) {
     function renderCapturedPhotos() {
         photosGrid.replaceChildren();
         const count = Number(currentSession?.photo_count || photoCountInput.value);
-        const selectedImportPosition = importPositionInput.value;
-        importPositionInput.replaceChildren();
 
         for (let position = 1; position <= count; position += 1) {
-            const importOption = document.createElement('option');
-            importOption.value = String(position);
-            importOption.textContent = capturedImages.has(position) ? `Slot ${position} · ganti foto` : `Slot ${position} · kosong`;
-            importPositionInput.append(importOption);
-
             const originalUrl = capturedImages.get(position);
             const imageUrl = editedImages.get(position) || originalUrl;
             const card = document.createElement('article');
@@ -286,6 +222,9 @@ if (root) {
                 image.src = imageUrl;
                 image.alt = `Foto ${position}`;
                 image.className = 'aspect-[3/4] w-full bg-slate-100 object-cover';
+                if (photoRecords.get(position)?.mirror_enabled) {
+                    image.classList.add('camera-preview-mirrored');
+                }
                 card.append(image);
 
                 const actions = document.createElement('div');
@@ -309,20 +248,11 @@ if (root) {
                 retakeButton.textContent = 'Retake';
                 retakeButton.addEventListener('click', () => {
                     captureButton.dataset.retakePosition = String(position);
-                    importPositionInput.value = String(position);
                     captureHint.textContent = `Retake foto ${position} dipilih.`;
                     captureButton.textContent = `Retake foto ${position}`;
                     captureButton.disabled = isBusy || !camera.stream;
                 });
                 actions.append(editButton, retakeButton);
-                const rawUrl = photoRecords.get(position)?.raw_url;
-                if (rawUrl) {
-                    const rawDownload = document.createElement('a');
-                    rawDownload.href = rawUrl;
-                    rawDownload.className = 'col-span-2 min-h-8 rounded-md bg-slate-50 px-1 py-2 text-center text-[10px] font-semibold text-slate-600';
-                    rawDownload.textContent = 'Unduh ARW asli';
-                    actions.append(rawDownload);
-                }
                 card.append(actions);
             } else {
                 const label = document.createElement('div');
@@ -339,11 +269,6 @@ if (root) {
         photosSection.classList.remove('hidden');
         previewButton.hidden = total !== count;
         captureButton.disabled = isBusy || !currentSession || !camera.stream;
-        if ([...importPositionInput.options].some((option) => option.value === selectedImportPosition)) {
-            importPositionInput.value = selectedImportPosition;
-        } else {
-            importPositionInput.value = String(nextPhotoPosition() || 1);
-        }
 
         if (nextPhotoPosition() === null && !captureButton.dataset.retakePosition) {
             captureButton.textContent = 'Pilih foto untuk retake';
@@ -367,9 +292,7 @@ if (root) {
                 await connectPreview(cameraDevice.value || '');
             } catch (error) {
                 previewError = error;
-                cameraStatus.textContent = 'Preview HDMI/browser tidak tersedia. Sesi tetap dapat memakai impor JPEG manual.';
                 cameraLabel.textContent = 'Preview kamera belum tersedia';
-                updateCameraRouteStatuses(camera.getStatus());
             }
 
             currentSession = await requestJson(root.dataset.sessionUrl, {
@@ -379,16 +302,16 @@ if (root) {
                     template_version_id: selectedTemplate.versionId,
                     photo_count: Number(photoCountInput.value),
                     countdown_seconds: Number(countdownInput.value),
+                    mirror_enabled: mirrorEnabled,
                 }),
             });
             startButton.hidden = true;
             reconnectButton.hidden = false;
             photoCountInput.disabled = true;
             countdownInput.disabled = true;
-            manualImportTools.hidden = false;
             captureHint.textContent = previewError
-                ? 'Gunakan shutter kamera secara manual, lalu impor JPEG asli ke slot sesi.'
-                : 'Tekan tombol untuk snapshot preview, atau gunakan shutter kamera dan impor JPEG asli.';
+                ? 'Hubungkan kamera untuk mengambil foto sesi.'
+                : 'Gunakan tombol Ambil foto untuk menyimpan snapshot dari preview kamera.';
             persistLocalMetadata('capturing');
             renderCapturedPhotos();
             captureButton.disabled = !camera.stream;
@@ -398,7 +321,7 @@ if (root) {
         } catch (error) {
             showError(error.message);
             if (!currentSession) {
-                cameraStatus.textContent = 'Sesi gagal dibuat. Periksa template atau sambungkan kembali.';
+                cameraLabel.textContent = 'Sesi gagal dibuat. Periksa template dan coba lagi.';
             }
         } finally {
             setBusy(false);
@@ -431,6 +354,7 @@ if (root) {
             const imageBlob = await camera.capturePreviewFrame();
             const formData = new FormData();
             formData.append('position', String(requestedPosition));
+            formData.append('mirror_enabled', String(Number(mirrorEnabled)));
             formData.append('photo', imageBlob, `capture-${requestedPosition}.jpg`);
             const savedPhoto = await requestJson(currentSession.photos_url, { method: 'POST', body: formData });
 
@@ -545,18 +469,6 @@ if (root) {
         };
     }
 
-    function drawCover(context, image, slot) {
-        const scale = Math.max(slot.width / image.width, slot.height / image.height);
-        const width = image.width * scale;
-        const height = image.height * scale;
-        context.save();
-        context.beginPath();
-        context.rect(slot.x, slot.y, slot.width, slot.height);
-        context.clip();
-        context.drawImage(image, slot.x + (slot.width - width) / 2, slot.y + (slot.height - height) / 2, width, height);
-        context.restore();
-    }
-
     async function buildComposition() {
         if (capturedImages.size !== currentSession.photo_count) {
             throw new Error('Ambil semua foto sebelum membuat preview hasil.');
@@ -576,7 +488,10 @@ if (root) {
 
         for (let index = 0; index < currentSession.photo_count; index += 1) {
             const photo = await loadImage(editedImages.get(index + 1) || capturedImages.get(index + 1));
-            drawCover(context, photo, slots[index]);
+            const photoMirrorEnabled = Boolean(
+                photoRecords.get(index + 1)?.mirror_enabled ?? currentSession.mirror_enabled,
+            );
+            drawPhotoboothCover(context, photo, slots[index], photoMirrorEnabled);
         }
         context.drawImage(overlay, 0, 0, width, height);
 
@@ -589,7 +504,6 @@ if (root) {
         finalStatus.textContent = 'Preview siap. Periksa hasil sebelum menyimpan.';
         saveButton.hidden = false;
         saveButton.disabled = false;
-        downloadLink.hidden = true;
         return { width, height, layout };
     }
 
@@ -623,14 +537,15 @@ if (root) {
             const result = await requestJson(currentSession.complete_url, { method: 'POST', body: formData });
 
             currentSession.status = result.status;
-            finalStatus.textContent = 'Photostrip tersimpan di database dan penyimpanan lokal.';
+            finalStatus.textContent = 'Hasil tersimpan. Membuka halaman unduhan dan QR Code...';
             saveButton.hidden = true;
-            downloadLink.href = result.download_url;
-            downloadLink.hidden = false;
             newSessionButton.hidden = false;
             captureButton.disabled = true;
-            captureHint.textContent = 'Sesi selesai. Foto dan hasil akhir sudah tersimpan.';
             persistLocalMetadata('completed');
+            if (!result.result_url) {
+                throw new Error('Sesi tersimpan, tetapi halaman hasil tidak tersedia.');
+            }
+            window.location.assign(result.result_url);
         } catch (error) {
             showError(error.message);
         } finally {
@@ -648,13 +563,12 @@ if (root) {
 
     startButton.addEventListener('click', beginSession);
     captureButton.addEventListener('click', capturePhoto);
-    importButton.addEventListener('click', importOriginalPhoto);
-    importPhotoInput.addEventListener('change', () => {
-        importButton.disabled = isBusy || !currentSession || !importPhotoInput.files.length;
-    });
     previewButton.addEventListener('click', previewComposition);
     saveButton.addEventListener('click', saveComposition);
+    mirrorToggle.addEventListener('click', () => updateMirrorControl(!mirrorEnabled));
     newSessionButton.addEventListener('click', () => window.location.reload());
+
+    updateMirrorControl(false);
 
     reconnectButton.addEventListener('click', async () => {
         clearError();
@@ -662,11 +576,10 @@ if (root) {
             await connectPreview(cameraDevice.value || previewDeviceId);
             captureButton.disabled = isBusy || !currentSession || currentSession.status === 'completed';
             if (currentSession) {
-                captureHint.textContent = 'Preview aktif. Anda dapat mengambil snapshot preview atau mengimpor JPEG asli.';
+                captureHint.textContent = 'Preview aktif. Anda dapat mengambil foto.';
             }
         } catch (error) {
-            cameraStatus.textContent = 'Kamera belum terhubung. Periksa perangkat dan izin browser.';
-            updateCameraRouteStatuses(camera.getStatus());
+            cameraLabel.textContent = 'Kamera belum terhubung. Periksa perangkat dan izin browser.';
             showError(error.message);
         }
     });
@@ -684,8 +597,7 @@ if (root) {
             cameraVideo.hidden = true;
             cameraPlaceholder.hidden = false;
             captureButton.disabled = true;
-            cameraStatus.textContent = 'Preview dihentikan saat halaman tidak aktif. Hubungkan kamera kembali untuk melanjutkan.';
-            updateCameraRouteStatuses(camera.getStatus());
+            cameraLabel.textContent = 'Preview dihentikan. Hubungkan kembali kamera untuk melanjutkan.';
         }
     });
 

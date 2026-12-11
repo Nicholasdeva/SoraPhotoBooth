@@ -13,30 +13,6 @@
         <a href="{{ route(auth()->user()->isAdmin() ? 'admin.sessions.index' : 'staff.sessions.index') }}" class="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Riwayat sesi</a>
     </div>
 
-    <div class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5" role="status">
-        <div class="flex gap-3">
-            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800" aria-hidden="true">!</span>
-            <div>
-                <p class="text-sm font-semibold text-amber-950">Camera Bridge Sony belum tersedia</p>
-                <p class="mt-1 text-xs leading-5 text-amber-900/80">Preview memakai perangkat video browser (termasuk capture card HDMI bila dikenali). Sony USB, shutter otomatis, dan transfer otomatis belum terhubung. Anda dapat menggunakan shutter kamera secara manual lalu mengimpor JPEG asli; ARW dapat disimpan sebagai file pendamping. Tidak ada foto simulasi.</p>
-                <p data-camera-status class="mt-2 text-xs font-medium text-amber-950">Preview browser belum dihubungkan. Preview opsional; impor JPEG manual tetap dapat digunakan.</p>
-            </div>
-        </div>
-        <div class="mt-4 grid gap-2 border-t border-amber-200 pt-4 sm:grid-cols-2 xl:grid-cols-4">
-            @foreach ([
-                'hdmiPreview' => ['HDMI Preview', 'Menunggu perangkat video browser'],
-                'sonyConnection' => ['Koneksi Sony USB', 'Belum diperiksa oleh bridge'],
-                'remoteShutter' => ['Remote Shutter', 'Tidak tersedia di Sora'],
-                'originalTransfer' => ['Transfer Foto Asli', 'Impor JPEG manual tersedia'],
-            ] as $route => [$label, $detail])
-                <div class="rounded-xl border border-amber-200/80 bg-white/70 px-3 py-2">
-                    <p class="text-[10px] font-semibold uppercase tracking-wide text-amber-900">{{ $label }}</p>
-                    <p data-camera-route="{{ $route }}" class="mt-1 text-[11px] leading-4 text-slate-700">{{ $detail }}</p>
-                </div>
-            @endforeach
-        </div>
-    </div>
-
     <div data-photobooth
         data-session-url="{{ route('photobooth.sessions.store') }}"
         data-csrf-token="{{ csrf_token() }}"
@@ -108,6 +84,7 @@
                     <button type="button" data-start-session @disabled($templates->isEmpty()) class="min-h-11 rounded-xl bg-[#17243f] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#24375d] disabled:cursor-not-allowed disabled:opacity-50">
                         Mulai sesi · preview opsional
                     </button>
+                    <button type="button" data-fullscreen-photobooth class="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Mode fullscreen</button>
                     <button type="button" data-reconnect-camera hidden class="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Hubungkan kamera</button>
                 </div>
                 <p data-session-error class="mt-3 hidden rounded-xl bg-rose-50 px-3 py-2.5 text-xs leading-5 text-rose-700" role="alert"></p>
@@ -128,7 +105,7 @@
                     <div data-camera-placeholder class="px-8 text-center">
                         <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-white/70">CAM</span>
                         <p class="mt-3 text-xs font-medium text-white">Preview kamera akan tampil di sini</p>
-                        <p class="mt-1 text-[11px] text-slate-400">Pastikan browser berjalan melalui HTTPS atau localhost.</p>
+                        <p class="mt-1 text-[11px] text-slate-400">Pastikan browser berjalan melalui HTTPS dan izinkan akses kamera.</p>
                     </div>
                     <div data-countdown-overlay class="absolute inset-0 hidden items-center justify-center bg-slate-950/30 text-7xl font-bold text-white" aria-live="assertive"></div>
                 </div>
@@ -136,26 +113,14 @@
                     <button type="button" data-capture-photo disabled class="min-h-12 w-full rounded-xl bg-indigo-700 px-4 text-sm font-semibold text-white transition hover:bg-indigo-800 disabled:cursor-not-allowed disabled:bg-slate-300">
                         Ambil foto
                     </button>
+                    <button type="button" data-mirror-toggle aria-pressed="false" class="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 aria-pressed:border-indigo-300 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-800 disabled:cursor-not-allowed disabled:opacity-60">
+                        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M8 7l-4 5 4 5M16 7l4 5-4 5" />
+                        </svg>
+                        <span data-mirror-label>Mirror OFF</span>
+                    </button>
+                    <p class="mt-1 text-center text-[10px] leading-4 text-slate-500">Berlaku langsung pada preview dan foto berikutnya; foto yang sudah diambil tetap.</p>
                     <p data-capture-hint class="mt-2 text-center text-[11px] leading-5 text-slate-500">Hubungkan kamera untuk memulai sesi.</p>
-                    <div data-manual-import-tools hidden class="mt-4 space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
-                        <p class="text-xs font-semibold text-slate-800">Impor foto asli dari kartu atau Sony Remote Camera Control</p>
-                        <p class="text-[11px] leading-5 text-slate-600">Ambil foto dengan tombol kamera atau software Sony, lalu pilih JPEG yang dipindahkan ke laptop. JPEG disimpan tanpa dikompresi ulang.</p>
-                        <label class="block">
-                            <span class="mb-1 block text-[11px] font-medium text-slate-700">File JPEG asli</span>
-                            <input data-import-photo type="file" accept=".jpg,.jpeg,image/jpeg" class="block min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700">
-                        </label>
-                        <label class="block">
-                            <span class="mb-1 block text-[11px] font-medium text-slate-700">File ARW pendamping (opsional)</span>
-                            <input data-import-raw type="file" accept=".arw" class="block min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700">
-                        </label>
-                        <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-                            <label>
-                                <span class="mb-1 block text-[11px] font-medium text-slate-700">Simpan pada slot</span>
-                                <select data-import-position class="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700"></select>
-                            </label>
-                            <button type="button" data-import-button disabled class="min-h-10 self-end rounded-lg bg-amber-700 px-4 text-xs font-semibold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50">Impor foto</button>
-                        </div>
-                    </div>
                     <p data-local-storage-status class="mt-2 text-center text-[10px] text-slate-400" aria-live="polite"></p>
                 </div>
             </section>
@@ -181,7 +146,6 @@
                     <canvas data-composition-preview class="h-auto max-h-[32rem] max-w-full object-contain"></canvas>
                 </div>
                 <button type="button" data-save-composition class="mt-4 min-h-11 w-full rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800">Simpan hasil photostrip</button>
-                <a data-download-composition hidden class="mt-2 flex min-h-11 items-center justify-center rounded-xl border border-emerald-200 px-4 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">Unduh photostrip</a>
                 <button type="button" data-new-session hidden class="mt-2 min-h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Mulai sesi baru</button>
             </section>
         </aside>
