@@ -1,6 +1,27 @@
 #!/bin/sh
 set -eu
 
+if [ -n "${SORA_S3_ACCESS_KEY_ID:-}" ]; then
+    AWS_ACCESS_KEY_ID="$SORA_S3_ACCESS_KEY_ID"
+    export AWS_ACCESS_KEY_ID
+fi
+
+if [ -n "${SORA_S3_SECRET_ACCESS_KEY:-}" ]; then
+    AWS_SECRET_ACCESS_KEY="$SORA_S3_SECRET_ACCESS_KEY"
+    export AWS_SECRET_ACCESS_KEY
+fi
+
+report_environment_variable() {
+    if [ -n "$2" ]; then
+        printf '%s: SET\n' "$1"
+    else
+        printf '%s: MISSING\n' "$1"
+    fi
+}
+
+report_environment_variable SORA_S3_ACCESS_KEY_ID "${SORA_S3_ACCESS_KEY_ID:-}"
+report_environment_variable SORA_S3_SECRET_ACCESS_KEY "${SORA_S3_SECRET_ACCESS_KEY:-}"
+
 if [ "${APP_ENV:-}" = "production" ]; then
     if [ -z "${APP_KEY:-}" ]; then
         echo "APP_KEY must be set for production." >&2
@@ -42,12 +63,6 @@ if [ "${APP_ENV:-}" = "production" ]; then
             exit 64
             ;;
     esac
-
-    if [ -n "${SORA_S3_ACCESS_KEY_ID:-}" ] && [ -n "${SORA_S3_SECRET_ACCESS_KEY:-}" ]; then
-        AWS_ACCESS_KEY_ID="$SORA_S3_ACCESS_KEY_ID"
-        AWS_SECRET_ACCESS_KEY="$SORA_S3_SECRET_ACCESS_KEY"
-        export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-    fi
 
     check_storage_variable() {
         case "$1" in
