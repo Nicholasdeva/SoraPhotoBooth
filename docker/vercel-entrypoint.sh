@@ -43,6 +43,12 @@ if [ "${APP_ENV:-}" = "production" ]; then
             ;;
     esac
 
+    if [ -n "${SORA_S3_ACCESS_KEY_ID:-}" ] && [ -n "${SORA_S3_SECRET_ACCESS_KEY:-}" ]; then
+        AWS_ACCESS_KEY_ID="$SORA_S3_ACCESS_KEY_ID"
+        AWS_SECRET_ACCESS_KEY="$SORA_S3_SECRET_ACCESS_KEY"
+        export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+    fi
+
     check_storage_variable() {
         case "$1" in
             AWS_ACCESS_KEY_ID) value="${AWS_ACCESS_KEY_ID:-}" ;;
