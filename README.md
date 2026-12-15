@@ -1,40 +1,53 @@
 # Sora Photobooth
 
-Sora Photobooth is a local photo-booth application for operators. It combines a
-versioned template library, a Strip Designer, browser-camera capture, basic
-non-destructive photo editing, and local PNG photostrip export.
+**A Local Web-Based Photobooth Management Application**
 
-## Technology
+Sora Photobooth is a locally operated photobooth application designed to manage photo sessions, templates, photo editing, and photostrip exports.
 
-- Windows Boot Camp; no Docker, Ubuntu, cloud service, or cloud storage required
-- PHP 8.3, Laravel 12, SQLite
-- Blade, JavaScript, HTML Canvas, Tailwind CSS, Vite
-- Laravel private `local` storage for templates, original and edited photos, and
-  exported compositions
+Built with Laravel, the application provides an integrated workflow for photobooth operators, with support for local storage and access from other devices through a private local network.
 
-## Requirements
+## Features
 
-- Windows 10/11 with PowerShell 5.1 or later
-- PHP 8.3 on `PATH` with `ctype`, `curl`, `dom`, `fileinfo`, `filter`,
-  `mbstring`, `openssl`, `pdo_sqlite`, `sqlite3`, `xml`, and `gd` enabled
+- **Session Management** — Manage photobooth sessions and their results.
+- **Template Management** — Upload, organize, version, and manage photobooth templates.
+- **Strip Designer** — Design photostrips using available templates.
+- **Photo Capture** — Capture images through supported browser camera devices.
+- **Photo Editing** — Perform basic non-destructive photo editing while preserving original captures.
+- **Photostrip Export** — Generate and export completed photostrips as PNG files.
+- **QR Code Downloads** — Allow users to access completed session results through QR codes.
+- **Admin Dashboard** — Manage application operations and resources.
+- **Local Storage** — Keep templates, original photos, edited photos, and exports in private local storage.
+
+## Technology Stack
+
+| Technology | Purpose |
+|---|---|
+| PHP 8.3 | Backend programming |
+| Laravel 12 | Application framework |
+| SQLite | Local database |
+| Blade | Server-side templating |
+| JavaScript | Frontend interactions |
+| HTML Canvas | Image processing |
+| Tailwind CSS | Interface styling |
+| Vite | Asset bundling |
+| Caddy | Local HTTPS reverse proxy |
+
+## System Requirements
+
+- Windows 10/11
+- PowerShell 5.1 or later
+- PHP 8.3 with required extensions
 - Composer 2.x
-- Node.js 20 LTS or later and npm
-- Write access to `database`, `storage`, `bootstrap/cache`, and `public/build`
-- For camera preview, a browser with `getUserMedia` support and an allowed
-  secure context (HTTPS or localhost)
+- Node.js 20 LTS or later
+- npm
 
-The startup script checks PHP 8.3, required extensions, dependencies, SQLite,
-storage writability, and migration status. Use `php -m` to inspect extensions
-and `composer check-platform-reqs` to inspect Composer platform requirements.
-If PowerShell blocks local scripts, review their source and use only an
-organization-approved, process-scoped execution policy; do not lower the
-machine-wide policy. If policy is managed by Group Policy, ask the administrator
-to sign or approve the scripts. For an unmanaged local shell, a process-only
-policy can be set with
-`Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned`; this does
-not change the machine-wide setting.
+Required PHP extensions:
 
-## Fresh installation
+`ctype`, `curl`, `dom`, `fileinfo`, `filter`, `mbstring`, `openssl`, `pdo_sqlite`, `sqlite3`, `xml`, and `gd`.
+
+## Installation
+
+### 1. Install Dependencies
 
 Open PowerShell in the project directory:
 
@@ -44,19 +57,36 @@ npm.cmd ci
 Copy-Item .env.example .env
 ```
 
-Edit `.env` before continuing. Keep `DB_CONNECTION=sqlite`,
-`SESSION_DRIVER=file`, `CACHE_STORE=file`, `QUEUE_CONNECTION=sync`,
-`FILESYSTEM_DISK=local`, and `APP_DEBUG=false`. Set `APP_URL` to the URL used by
-the browser. For QR downloads, set it to the HTTPS hostname reachable by the
-phone (for example `https://sora.home.arpa`), never `localhost` or a loopback
-address. Keep `.env` and `APP_KEY` private.
+### 2. Configure Environment
 
-Create the SQLite file only if it does not already exist:
+Edit `.env` and retain the local configuration:
+
+```env
+DB_CONNECTION=sqlite
+SESSION_DRIVER=file
+CACHE_STORE=file
+QUEUE_CONNECTION=sync
+FILESYSTEM_DISK=local
+APP_DEBUG=false
+```
+
+Set `APP_URL` to the address used by the browser.
+
+Keep `.env` and `APP_KEY` private.
+
+### 3. Initialize Application
+
+Create the SQLite database file if it does not already exist:
 
 ```powershell
 if (-not (Test-Path database\database.sqlite)) {
     New-Item -ItemType File database\database.sqlite | Out-Null
 }
+```
+
+Then execute:
+
+```powershell
 php artisan key:generate
 php artisan config:clear
 php artisan migrate --force
@@ -64,240 +94,179 @@ npm.cmd run build
 php artisan app:make-admin
 ```
 
-`app:make-admin` creates the first Admin interactively. It prompts for username,
-name, email, and a strong password. There is no public registration. Do not run
-`migrate:fresh` or seed demo data on a real installation.
+The `app:make-admin` command creates the first administrator interactively.
 
-## Run on the laptop
+There is no public registration.
 
-Start the app bound to the laptop only:
+## Running the Application
+
+Start the application locally:
 
 ```powershell
 .\scripts\Start-SoraPhotobooth.ps1
 ```
 
-With the default local `.env.example` settings, open
-`http://127.0.0.1:8000`. Press Ctrl+C in the server window to stop it.
-`-RebuildAssets` rebuilds Vite assets before startup. The script does not
-install dependencies, generate keys, or run migrations automatically. When
-`.env` uses the LAN HTTPS settings below, use `-Lan` and Caddy instead; do not
-open the app over HTTP.
+Open:
 
-Run checks without starting the web server:
+`http://127.0.0.1:8000`
+
+To run startup checks without starting the server:
 
 ```powershell
 .\scripts\Start-SoraPhotobooth.ps1 -CheckOnly
 ```
 
-The bundled `php artisan serve` server is a local backend for this single
-Windows laptop. Do not expose it directly to the LAN or internet. For tablet
-and Staff access, use the Caddy HTTPS reverse proxy described below.
+The built-in Laravel server is intended for local operation on the Windows laptop. Do not expose it directly to the LAN or internet.
 
-## Access from a tablet on the LAN
+## Local Network Access
 
-Use a private local DNS name and Caddy's internal CA. The configuration is
-designed for `https://sora.home.arpa` on TCP 443; no public DNS, cloud service,
-or internet connection is used after initial setup.
+Sora Photobooth supports access from tablets and other devices through a private local network using Caddy HTTPS.
 
-1. **Reserve and resolve the hostname.** In the Wi-Fi router, reserve a stable
-   LAN address for the laptop and add a local DNS record
-   `sora.home.arpa` pointing to that address. Put the laptop and clients on the
-   same LAN/subnet. Mark the Windows network **Private**. A Windows hosts-file
-   entry affects only that Windows device; iPad needs the router/local DNS name
-   to resolve.
-2. **Install Caddy on Windows.** Download the official Windows binary from
-   [Caddy's download page](https://caddyserver.com/download) or its
-   [official installation instructions](https://caddyserver.com/docs/install).
-   Verify the release signature/checksum, place `caddy.exe` in a protected
-   directory on `PATH`, and reopen PowerShell. Caddy is a separate executable,
-   not a Composer/npm dependency. No Caddy binary is bundled in this project.
-3. **Configure Laravel.** Copy the four LAN values from
-   [`deployment/lan.env.example`](./deployment/lan.env.example) into the
-   existing `.env`; preserve `APP_KEY`, database, and storage settings. Keep
-   `SESSION_DOMAIN=null` (host-only cookie). Do not use the HTTP/IP address
-   for LAN access. Clear cached configuration:
+Default local hostname:
 
-   ```powershell
-   php artisan config:clear
-   ```
+`https://sora.home.arpa`
 
-4. **Start the backend and proxy.** In one PowerShell window, run:
+The LAN configuration requires:
 
-   ```powershell
-   .\scripts\Start-SoraPhotobooth.ps1 -Lan
-   ```
+- A stable local IP address for the Windows laptop.
+- Local DNS resolution for `sora.home.arpa`.
+- Caddy installed separately on Windows.
+- A trusted Caddy local root certificate on client devices.
+- Windows firewall access restricted to private networks.
 
-   In another window, run:
+Start the Laravel backend:
 
-   ```powershell
-   .\scripts\Start-SoraCaddy.ps1
-   ```
+```powershell
+.\scripts\Start-SoraPhotobooth.ps1 -Lan
+```
 
-   The Laravel backend binds only to `127.0.0.1:8000`. Caddy binds HTTPS on
-   port 443 and proxies locally to Laravel. Its configuration disables the
-   automatic HTTP redirect listener; do not add a port-80 site. Keep both
-   windows open while using the application. The built-in PHP server is
-   single-threaded; concurrent upload/load suitability has not been measured.
-5. **Allow only private HTTPS.** Run PowerShell as Administrator, review the
-   script, then run:
+Start Caddy in another PowerShell window:
 
-   ```powershell
-   .\scripts\Configure-SoraFirewall.ps1
-   ```
+```powershell
+.\scripts\Start-SoraCaddy.ps1
+```
 
-   This manages only its named rule and allows TCP 443 from `LocalSubnet` on
-   the **Private** profile. It does not open ports 80 or 8000. Do not configure
-   router port forwarding or expose the app to the internet.
-6. **Trust the Caddy root on each client.** Caddy generates a local CA when
-   first used. On the laptop, `caddy trust` may be run from an elevated shell
-   if automatic trust installation did not complete. For other Windows
-   devices, import only `root.crt` into the Trusted Root Certification
-   Authorities store after independently verifying its SHA-256 fingerprint.
-   For iPad, transfer only `root.crt` through a trusted method, install the
-   downloaded certificate profile, then enable full trust under
-   **Settings → General → About → Certificate Trust Settings**. Never copy or
-   share `root.key`, the CA private key, or the whole Caddy data directory.
-   When Caddy runs interactively as the same Windows account, the root
-   certificate is normally under
-   `%APPDATA%\Caddy\pki\authorities\local\root.crt`; use `caddy environ` to
-   confirm the active data directory. Print its fingerprint on the laptop
-   before transferring the certificate:
+Configure the firewall using the supplied script:
 
-   ```powershell
-   certutil -hashfile "$env:APPDATA\Caddy\pki\authorities\local\root.crt" SHA256
-   ```
-7. **Verify access.** Once local DNS is configured and the CA is trusted, open
-   `https://sora.home.arpa` on the laptop, iPad, and Staff laptop. The browser
-   must show a trusted certificate; do not bypass certificate warnings.
-   From a separate LAN device, port 443 should connect and port 8000 should
-   fail. The Laravel port remains reachable only from the laptop itself.
+```powershell
+.\scripts\Configure-SoraFirewall.ps1
+```
 
-`bootstrap/app.php` trusts forwarded headers only from `127.0.0.1`, which is
-the Caddy upstream. Do not broaden this to all addresses. The `-Lan` startup
-mode refuses `APP_DEBUG=true`, a non-HTTPS `APP_URL`, or a non-secure session
-cookie, and always binds Laravel to loopback.
+The Laravel backend binds to `127.0.0.1:8000`, while Caddy provides HTTPS access through port 443.
 
-### Offline operation and camera
+Do not expose port 8000, configure router port forwarding, or bypass browser certificate warnings.
 
-After Caddy, the application dependencies/assets, DNS, and client trust are
-configured, serving and local CA certificate issuance work without internet.
-The router/local DNS, Wi-Fi, laptop, Caddy, and Laravel must remain available.
-The browser camera requires a trusted secure context and explicit permission;
-Safari/iPad camera access has not been tested on physical hardware. See
-[MDN's `getUserMedia` secure-context requirements](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
+For complete configuration instructions, refer to the deployment documentation in the repository.
 
-## Local data and backup
+## Camera Support
 
-- SQLite database: `database/database.sqlite` by default (or `DB_DATABASE` in
-  `.env`)
-- Private files: `storage/app/private` (template assets, original and edited
-  captures, final photostrips)
-- Browser-only session metadata may also exist in the operator's browser
-  localStorage; it is not a substitute for the SQLite database or file backup.
+The application uses the browser's `getUserMedia` API to access supported camera devices.
 
-Stop the web server and avoid editing templates or capturing photos while
-backing up. From the project root:
+Camera access requires a secure browser context, such as HTTPS or localhost, and explicit user permission.
+
+A USB HDMI capture card may appear as a browser camera depending on its hardware, drivers, and browser compatibility.
+
+**Current limitations:**
+- Sony a6000 remote shutter control is not implemented or tested.
+- Automatic transfer of original camera files is not implemented or tested.
+- Camera preview and capture depend on the actual camera, capture card, laptop, and browser.
+- Physical iPad camera compatibility has not been verified.
+
+Captures are taken from the browser camera preview. Original captures are retained separately from edited outputs.
+
+## Storage and Data
+
+The default configuration uses local SQLite and Laravel private local storage.
+
+| Data | Default Location |
+|---|---|
+| Database | `database/database.sqlite` |
+| Templates | `storage/app/private` |
+| Original photos | `storage/app/private` |
+| Edited photos | `storage/app/private` |
+| Final photostrips | `storage/app/private` |
+
+Browser-based session metadata may also be stored in browser localStorage.
+
+## Backup and Restore
+
+Create a backup:
 
 ```powershell
 .\scripts\Backup-SoraPhotobooth.ps1
 ```
 
-Each run creates a new timestamped folder under `backups` and refuses to
-overwrite an existing backup. It takes a consistent SQLite snapshot using
-SQLite `VACUUM INTO` and copies `storage/app/private`. Backups contain sensitive
-photos/account data; keep them on an encrypted, access-controlled local drive
-and outside Git.
-
-Restore only after stopping Laravel and any reverse proxy:
+Restore a backup:
 
 ```powershell
 .\scripts\Restore-SoraPhotobooth.ps1 -BackupPath .\backups\sora-backup-YYYYMMDD-HHMMSS-fff
 ```
 
-PowerShell prompts before restoring. The script validates the backup database,
-keeps a timestamped pre-restore snapshot of current database and private files,
-then restores both. Do not close the PowerShell window during restore. Check
-the printed restore-point path if recovery is needed. When `DB_DATABASE` points
-outside the project, the backup contains the database snapshot but the backup
-folder remains under `backups`.
+Backups include the SQLite database snapshot and private storage files.
 
-## Tests and release
+Backups may contain sensitive photos and account information. Store them on encrypted, access-controlled drives and keep them outside Git.
+
+## Testing
+
+Run the Laravel test suite:
 
 ```powershell
 php artisan test
+```
+
+Check code formatting:
+
+```powershell
 vendor\bin\pint --test
+```
+
+Validate JavaScript files:
+
+```powershell
 Get-ChildItem resources\js -Filter *.js -Recurse | ForEach-Object { node --check $_.FullName }
+```
+
+Run JavaScript tests:
+
+```powershell
 node --test tests\JavaScript\photo-editor.test.js
 node --test tests\JavaScript\camera-bridge.test.js
+```
+
+Build frontend assets:
+
+```powershell
 npm.cmd run build
+```
+
+Check database migration status:
+
+```powershell
 php artisan migrate:status
 ```
 
-Release notes for the current final phase are in
-[`RELEASE_NOTES_1.0.0.md`](./RELEASE_NOTES_1.0.0.md).
+## Security Notes
 
-## Camera and hardware limitations
+- Keep application configuration and credentials private.
+- Do not commit `.env`, private photos, or backup files.
+- Keep local storage private.
+- Use HTTPS for access from other devices.
+- Do not expose the Laravel development server directly to the internet.
+- Never share the Caddy local CA private key.
+- Do not run destructive database migrations on installations containing user data.
 
-The application requests browser camera devices through `getUserMedia`. A USB
-HDMI capture card may appear as a browser camera if its driver and browser
-expose it; detection, continuous preview, snapshot quality, and stability
-depend on the actual laptop, card, camera, cabling, and browser. Sony a6000
-remote shutter and automatic transfer of original camera files are not
-implemented or tested. Captures are taken from the browser camera preview; the
-original captured image is retained separately from its edited/rendered output. See
-[`docs/SONY_A6000_CAMERA_AUDIT.md`](./docs/SONY_A6000_CAMERA_AUDIT.md) for the
-compatibility audit and hardware verification checklist.
+## Project Information
 
-## Session downloads and QR codes
+**Project:** Sora Photobooth
 
-Completed sessions can be downloaded directly. The result page creates a
-random, persistent access token for that session and encodes its public
-download page in a QR code. The link does not expire while the session and its
-files remain available. Treat it as a bearer link: anyone with the QR code can
-view and download only that session's results. It supports individual photo
-downloads and a ZIP containing the final photos and photostrip.
+**Developer:** Nicholas Deva Yaman
 
-The QR URL uses `APP_URL`; set it to the HTTPS hostname reachable by client
-devices. QR rendering happens locally in the browser and does not send the
-token to a third-party QR service.
+**Organization:** Neyva Horizon
 
-The app continues to use Laravel's storage abstraction. Local development uses
-the private `local` disk. Supabase/S3-compatible object storage can be enabled
-later by setting `FILESYSTEM_DISK=s3`, `AWS_ACCESS_KEY_ID`,
-`AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT`,
-and `AWS_USE_PATH_STYLE_ENDPOINT=true` in the production environment. Preserve
-database and file paths during migration. Vercel is not compatible with this
-project's current local SQLite and local filesystem assumptions without a
-PostgreSQL/Supabase database, private object storage, persistent runtime
-configuration, and Laravel serverless preparation. No deployment is performed
-automatically.
+**Framework:** Laravel 12
 
-## Troubleshooting
+**Platform:** Windows Local Environment
 
-- **Startup says an extension is missing:** check the `php.ini` used by the
-  `php` on `PATH` (`php --ini`), enable the named extension, restart the shell,
-  and rerun the startup checks.
-- **Composer reports a platform mismatch:** run `composer check-platform-reqs`
-  and make sure CLI PHP is 8.3 with the listed extensions.
-- **SQLite or migration error:** confirm `.env` uses `DB_CONNECTION=sqlite`,
-  the configured database file exists, and review `php artisan migrate:status`.
-  Apply pending migrations with `php artisan migrate --force`; never use
-  `migrate:fresh` against user data.
-- **Styles or JavaScript missing:** run `npm.cmd ci` and `npm.cmd run build`;
-  confirm `public/build/manifest.json` exists.
-- **Tablet cannot connect:** confirm the router resolves `sora.home.arpa` to
-  the laptop, both devices use the same private subnet, Caddy is running, and
-  the firewall rule allows TCP 443 on the Private profile. Do not open port
-  8000; check that it is listening only on `127.0.0.1`.
-- **Certificate warning:** do not bypass it. Verify the hostname and the
-  SHA-256 fingerprint of the Caddy root certificate, then install/trust only
-  that root on the client.
-- **Camera permission unavailable:** use `https://sora.home.arpa` with a
-  trusted certificate, grant camera permission, and check iPadOS/browser
-  privacy settings. Plain HTTP LAN is not a secure context in typical
-  browsers.
-- **Template/photo file not found:** verify the local private storage folder
-  and restore it together with the database; database-only restore is
-  insufficient.
-- **Admin cannot sign in:** confirm the account is active and use its username,
-  not email. Do not create a second administrator with `app:make-admin`.
+---
+
+*Developed by Nicholas Deva Yaman as part of the Neyva Horizon digital product ecosystem.*
